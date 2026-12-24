@@ -11,7 +11,7 @@ crystal: ">= 1.15.0, < 2.0.0"
 dependencies:
   bindgen:
     github: crystallabs/bindgen
-    version: ~> 0.18.0
+    version: ~> 0.18.1
 scripts:
   postinstall: shards
 
