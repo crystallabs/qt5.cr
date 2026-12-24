@@ -73,8 +73,20 @@ module Qt
     # *pointer*, in that object, if Crystal allocated it.  The generated
     # constructors call this, and a pointer to the object coming back from C++
     # is wrapped by *crystal* again, see `.crystal_object` and SPEC.md §2.3.7.
-    def self.set_crystal_object(pointer : Pointer, crystal : Reference) : Nil
+    def self.set_crystal_object(pointer : Pointer, crystal : T) : Nil forall T
+      T.bindgen_register_instance if T.responds_to?(:bindgen_register_instance)
       Binding.bindgen_set_crystal_object(pointer.as(Void*), crystal.as(Void*))
+    end
+  
+    # The superclasses of the instances of generic classes, like
+    # `CRYSTAL_SUPERCLASS_IDS`: added to as the first object is constructed.  The
+    # hash is replaced, not changed, as another thread may be reading it.
+    @@generic_superclass_ids = {} of Int32 => Int32
+  
+    def self.register_generic_class(klass : T.class, superclass : S.class) : Nil forall T, S
+      id = T.crystal_instance_type_id
+      return if @@generic_superclass_ids.has_key?(id)
+      @@generic_superclass_ids = @@generic_superclass_ids.merge({id => S.crystal_instance_type_id})
     end
   
     # The Crystal object which constructed the C++ object at *pointer*, if there
@@ -95,7 +107,7 @@ module Qt
   
       id = object.as(Int32*).value
       until id == T.crystal_instance_type_id
-        id = CRYSTAL_SUPERCLASS_IDS[id]? || return nil
+        id = CRYSTAL_SUPERCLASS_IDS[id]? || @@generic_superclass_ids[id]? || return nil
       end
   
       object.as(T)
@@ -122,8 +134,24 @@ module Qt
           BindgenHelper.register_class(self, superclass)
         end
   
+        # Registers the instances of generic classes among this class and its
+        # superclasses, which aren't known as the class is defined.
+        def self.bindgen_register_instance : Nil
+        end
+  
+        def self.bindgen_register_generic_class(superclass : S.class) : Nil forall S
+          BindgenHelper.register_generic_class(self, superclass)
+        end
+  
         macro inherited
-          bindgen_register_class(\{{ @type.superclass }})
+          \{% if @type.type_vars.empty? %}
+            bindgen_register_class(\{{ @type.superclass }})
+          \{% else %}
+            def self.bindgen_register_instance : Nil
+              super
+              bindgen_register_generic_class(\{{ @type.superclass }})
+            end
+          \{% end %}
         end
       end
     end
@@ -590,8 +618,11 @@ module Qt
         self
       end
   
-      # Adds all *elements* at the end of the container, retaining their order.
+      # Adds all *values* at the end of the container, retaining their order.
       def concat(values : Enumerable(T)) : self
+        # Appending the container to itself would never reach its end
+        return concat(values.to_a) if values.is_a?(Reference) && values.same?(self)
+  
         values.each { |v| push(v) }
         self
       end
@@ -911,6 +942,13 @@ module Qt
       # Returns all values.
       def values : Array(V)
         map { |_, value| value }
+      end
+  
+      # Returns a copy as `Hash`.
+      def to_h : Hash(K, V)
+        hash = Hash(K, V).new
+        each { |key, value| hash[key] = value }
+        hash
       end
   
       # Sets the values of all *pairs*, which may be a `Hash`.
@@ -1415,9 +1453,9 @@ module Qt
     alias QLinearGradient = Void
     alias QRadialGradient = Void
     alias QConicalGradient = Void
-    alias ContainerQVectorQreal = Void
+    alias ContainerQVectorDouble = Void
     alias QTextOption = Void
-    alias ContainerQListQreal = Void
+    alias ContainerQListDouble = Void
     alias ContainerQListQTextOptionTab = Void
     alias QTextOption_Tab = Void
     alias ContainerQVectorQTextLength = Void
@@ -1588,8 +1626,8 @@ module Qt
     alias QGraphicsLayoutPrivate = Void
     alias QGraphicsEffectPrivate = Void
     alias QGraphicsEffectSource = Void
-    alias ContainerQListQPairQrealQPointF = Void
-    alias ContainerQListQPairQrealQreal = Void
+    alias ContainerQListQPairDoubleQPointF = Void
+    alias ContainerQListQPairDoubleDouble = Void
     alias QGraphicsWidgetPrivate = Void
     alias ContainerQListQGraphicsViewX = Void
     alias ContainerQListQRectF = Void
@@ -1630,8 +1668,8 @@ module Qt
     alias ContainerQPairDoubleQVariant = Void
     alias ContainerQPairQStringQString = Void
     alias ContainerQPairDoubleQColor = Void
-    alias ContainerQPairQrealQPointF = Void
-    alias ContainerQPairQrealQreal = Void
+    alias ContainerQPairDoubleQPointF = Void
+    alias ContainerQPairDoubleDouble = Void
     alias ContainerQListQItemSelectionRange = Void
     alias Container_QMap_QString__QVariant__Entries = Void
     alias Container_QMap_int__QVariant__Entries = Void
@@ -2619,7 +2657,6 @@ module Qt
       bg_QObject_disconnectNotify_const_QMetaMethod_R : CrystalProc
     end
     struct BgJumptable_QTranslator
-      bg_QTranslator_translate_const_char_X_const_char_X : CrystalProc
       bg_QTranslator_translate_const_char_X_const_char_X_const_char_X_int : CrystalProc
       bg_QTranslator_isEmpty_ : CrystalProc
       bg_QObject_event_QEvent_X : CrystalProc
@@ -2927,6 +2964,9 @@ module Qt
       bg_QObject_customEvent_QEvent_X : CrystalProc
       bg_QObject_connectNotify_const_QMetaMethod_R : CrystalProc
       bg_QObject_disconnectNotify_const_QMetaMethod_R : CrystalProc
+      bg_QPaintDeviceWindow_devType_ : CrystalProc
+      bg_QPaintDeviceWindow_initPainter_QPainter_X : CrystalProc
+      bg_QPaintDeviceWindow_sharedPainter_ : CrystalProc
     end
     struct BgJumptable_QScreen
       bg_QObject_event_QEvent_X : CrystalProc
@@ -2939,6 +2979,7 @@ module Qt
     end
     struct BgJumptable_QStandardItem
       bg_QStandardItem_data_int : CrystalProc
+      bg_QStandardItem_setData_const_QVariant_R : CrystalProc
       bg_QStandardItem_setData_const_QVariant_R_int : CrystalProc
       bg_QStandardItem_clone_ : CrystalProc
       bg_QStandardItem_type_ : CrystalProc
@@ -3909,6 +3950,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X : CrystalProc
       bg_QObject_connectNotify_const_QMetaMethod_R : CrystalProc
       bg_QObject_disconnectNotify_const_QMetaMethod_R : CrystalProc
+      bg_QLayout_widget_ : CrystalProc
+      bg_QLayout_spacerItem_ : CrystalProc
     end
     struct BgJumptable_QBoxLayout
       bg_QBoxLayout_addItem_QLayoutItem_X : CrystalProc
@@ -3936,6 +3979,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X : CrystalProc
       bg_QObject_connectNotify_const_QMetaMethod_R : CrystalProc
       bg_QObject_disconnectNotify_const_QMetaMethod_R : CrystalProc
+      bg_QLayout_widget_ : CrystalProc
+      bg_QLayout_spacerItem_ : CrystalProc
     end
     struct BgJumptable_QHBoxLayout
       bg_QBoxLayout_addItem_QLayoutItem_X : CrystalProc
@@ -3963,6 +4008,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X : CrystalProc
       bg_QObject_connectNotify_const_QMetaMethod_R : CrystalProc
       bg_QObject_disconnectNotify_const_QMetaMethod_R : CrystalProc
+      bg_QLayout_widget_ : CrystalProc
+      bg_QLayout_spacerItem_ : CrystalProc
     end
     struct BgJumptable_QVBoxLayout
       bg_QBoxLayout_addItem_QLayoutItem_X : CrystalProc
@@ -3990,6 +4037,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X : CrystalProc
       bg_QObject_connectNotify_const_QMetaMethod_R : CrystalProc
       bg_QObject_disconnectNotify_const_QMetaMethod_R : CrystalProc
+      bg_QLayout_widget_ : CrystalProc
+      bg_QLayout_spacerItem_ : CrystalProc
     end
     struct BgJumptable_QButtonGroup
       bg_QObject_event_QEvent_X : CrystalProc
@@ -5200,6 +5249,9 @@ module Qt
       bg_QObject_customEvent_QEvent_X : CrystalProc
       bg_QObject_connectNotify_const_QMetaMethod_R : CrystalProc
       bg_QObject_disconnectNotify_const_QMetaMethod_R : CrystalProc
+      bg_QLayout_minimumHeightForWidth_int : CrystalProc
+      bg_QLayout_widget_ : CrystalProc
+      bg_QLayout_spacerItem_ : CrystalProc
     end
     struct BgJumptable_QGesture
       bg_QObject_event_QEvent_X : CrystalProc
@@ -5637,6 +5689,12 @@ module Qt
       bg_QObject_customEvent_QEvent_X : CrystalProc
       bg_QObject_connectNotify_const_QMetaMethod_R : CrystalProc
       bg_QObject_disconnectNotify_const_QMetaMethod_R : CrystalProc
+      bg_QGraphicsObject_advance_int : CrystalProc
+      bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode : CrystalProc
+      bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode : CrystalProc
+      bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X : CrystalProc
+      bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X : CrystalProc
+      bg_QGraphicsObject_itemChange_QGraphicsItem__GraphicsItemChange_const_QVariant_R : CrystalProc
     end
     struct BgJumptable_QGraphicsSimpleTextItem
       bg_QGraphicsSimpleTextItem_boundingRect_ : CrystalProc
@@ -5887,6 +5945,31 @@ module Qt
       bg_QObject_customEvent_QEvent_X : CrystalProc
       bg_QObject_connectNotify_const_QMetaMethod_R : CrystalProc
       bg_QObject_disconnectNotify_const_QMetaMethod_R : CrystalProc
+      bg_QGraphicsObject_advance_int : CrystalProc
+      bg_QGraphicsObject_contains_const_QPointF_R : CrystalProc
+      bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode : CrystalProc
+      bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode : CrystalProc
+      bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X : CrystalProc
+      bg_QGraphicsObject_opaqueArea_ : CrystalProc
+      bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X : CrystalProc
+      bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X : CrystalProc
+      bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X : CrystalProc
+      bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X : CrystalProc
+      bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X : CrystalProc
+      bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X : CrystalProc
+      bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X : CrystalProc
+      bg_QGraphicsObject_keyPressEvent_QKeyEvent_X : CrystalProc
+      bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X : CrystalProc
+      bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X : CrystalProc
+      bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X : CrystalProc
+      bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X : CrystalProc
+      bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X : CrystalProc
+      bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X : CrystalProc
+      bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X : CrystalProc
+      bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery : CrystalProc
+      bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension : CrystalProc
+      bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R : CrystalProc
+      bg_QGraphicsObject_extension_const_QVariant_R : CrystalProc
     end
     struct BgJumptable_QGraphicsProxyWidget
       bg_QGraphicsProxyWidget_setGeometry_const_QRectF_R : CrystalProc
@@ -5943,6 +6026,16 @@ module Qt
       bg_QObject_customEvent_QEvent_X : CrystalProc
       bg_QObject_connectNotify_const_QMetaMethod_R : CrystalProc
       bg_QObject_disconnectNotify_const_QMetaMethod_R : CrystalProc
+      bg_QGraphicsObject_advance_int : CrystalProc
+      bg_QGraphicsObject_contains_const_QPointF_R : CrystalProc
+      bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode : CrystalProc
+      bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode : CrystalProc
+      bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X : CrystalProc
+      bg_QGraphicsObject_opaqueArea_ : CrystalProc
+      bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X : CrystalProc
+      bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension : CrystalProc
+      bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R : CrystalProc
+      bg_QGraphicsObject_extension_const_QVariant_R : CrystalProc
     end
     struct BgJumptable_QGraphicsScene
       bg_QGraphicsScene_inputMethodQuery_Qt__InputMethodQuery : CrystalProc
@@ -7724,6 +7817,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X : CrystalProc
       bg_QObject_connectNotify_const_QMetaMethod_R : CrystalProc
       bg_QObject_disconnectNotify_const_QMetaMethod_R : CrystalProc
+      bg_QLayout_minimumHeightForWidth_int : CrystalProc
+      bg_QLayout_spacerItem_ : CrystalProc
     end
     struct BgJumptable_QStackedWidget
       bg_QStackedWidget_event_QEvent_X : CrystalProc
@@ -8992,7 +9087,6 @@ module Qt
     fun bg_QObject_metaObject_(_self_ : QObject*) : QMetaObject*
     fun bg_QObject_qt_metacast_const_char_X(_self_ : QObject*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QObject_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QObject*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QObject_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QObject_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QObject__CONSTRUCT_QObject_X(parent : QObject*) : QObject*
     fun bg_QObject_event_QEvent_X(_self_ : QObject*, event : QEvent*) : Bool
@@ -9017,10 +9111,7 @@ module Qt
     fun bg_QObject_connect_const_QObject_X_const_char_X_const_char_X_Qt__ConnectionType(_self_ : QObject*, sender : QObject*, signal : UInt8*, member : UInt8*, type : ::Qt::ConnectionType) : QMetaObjectConnection*
     fun bg_QObject_disconnect_STATIC_const_QObject_X_const_char_X_const_QObject_X_const_char_X(sender : QObject*, signal : UInt8*, receiver : QObject*, member : UInt8*) : Bool
     fun bg_QObject_disconnect_STATIC_const_QObject_X_const_QMetaMethod_R_const_QObject_X_const_QMetaMethod_R(sender : QObject*, signal : QMetaMethod*, receiver : QObject*, member : QMetaMethod*) : Bool
-    fun bg_QObject_disconnect_(_self_ : QObject*) : Bool
-    fun bg_QObject_disconnect_const_char_X_const_QObject_X(_self_ : QObject*, signal : UInt8*, receiver : QObject*) : Bool
     fun bg_QObject_disconnect_const_char_X_const_QObject_X_const_char_X(_self_ : QObject*, signal : UInt8*, receiver : QObject*, member : UInt8*) : Bool
-    fun bg_QObject_disconnect_const_QObject_X(_self_ : QObject*, receiver : QObject*) : Bool
     fun bg_QObject_disconnect_const_QObject_X_const_char_X(_self_ : QObject*, receiver : QObject*, member : UInt8*) : Bool
     fun bg_QObject_disconnect_STATIC_const_QMetaObject__Connection_R(unnamed_arg_0 : QMetaObjectConnection*) : Bool
     fun bg_QObject_dumpObjectTree_(_self_ : QObject*) : Void
@@ -9043,194 +9134,194 @@ module Qt
     fun bg_QObject_disconnectNotify_const_QMetaMethod_R(_self_ : QObject*, signal : QMetaMethod*) : Void
     fun bg_QObject_staticMetaObject_STATIC_GETTER_() : QMetaObject*
     fun bg_QObject_staticQtMetaObject_STATIC_GETTER_() : QMetaObject*
-    fun bg_QObject_CAST_AbstractAnimation_(_self_ : QObject*) : QAbstractAnimation*
-    fun bg_QObject_CAST_AnimationDriver_(_self_ : QObject*) : QAnimationDriver*
-    fun bg_QObject_CAST_EventLoop_(_self_ : QObject*) : QEventLoop*
-    fun bg_QObject_CAST_AbstractEventDispatcher_(_self_ : QObject*) : QAbstractEventDispatcher*
-    fun bg_QObject_CAST_AbstractItemModel_(_self_ : QObject*) : QAbstractItemModel*
-    fun bg_QObject_CAST_AbstractTableModel_(_self_ : QObject*) : QAbstractTableModel*
-    fun bg_QObject_CAST_AbstractListModel_(_self_ : QObject*) : QAbstractListModel*
-    fun bg_QObject_CAST_AbstractProxyModel_(_self_ : QObject*) : QAbstractProxyModel*
-    fun bg_QObject_CAST_AnimationGroup_(_self_ : QObject*) : QAnimationGroup*
-    fun bg_QObject_CAST_IODevice_(_self_ : QObject*) : QIODevice*
-    fun bg_QObject_CAST_Buffer_(_self_ : QObject*) : QBuffer*
-    fun bg_QObject_CAST_CoreApplication_(_self_ : QObject*) : QCoreApplication*
-    fun bg_QObject_CAST_ConcatenateTablesProxyModel_(_self_ : QObject*) : QConcatenateTablesProxyModel*
-    fun bg_QObject_CAST_FileDevice_(_self_ : QObject*) : QFileDevice*
-    fun bg_QObject_CAST_File_(_self_ : QObject*) : QFile*
-    fun bg_QObject_CAST_FileSelector_(_self_ : QObject*) : QFileSelector*
-    fun bg_QObject_CAST_FileSystemWatcher_(_self_ : QObject*) : QFileSystemWatcher*
-    fun bg_QObject_CAST_IdentityProxyModel_(_self_ : QObject*) : QIdentityProxyModel*
-    fun bg_QObject_CAST_ItemSelectionModel_(_self_ : QObject*) : QItemSelectionModel*
-    fun bg_QObject_CAST_Library_(_self_ : QObject*) : QLibrary*
-    fun bg_QObject_CAST_MimeData_(_self_ : QObject*) : QMimeData*
-    fun bg_QObject_CAST_ObjectCleanupHandler_(_self_ : QObject*) : QObjectCleanupHandler*
-    fun bg_QObject_CAST_ParallelAnimationGroup_(_self_ : QObject*) : QParallelAnimationGroup*
-    fun bg_QObject_CAST_PauseAnimation_(_self_ : QObject*) : QPauseAnimation*
-    fun bg_QObject_CAST_Process_(_self_ : QObject*) : QProcess*
-    fun bg_QObject_CAST_VariantAnimation_(_self_ : QObject*) : QVariantAnimation*
-    fun bg_QObject_CAST_PropertyAnimation_(_self_ : QObject*) : QPropertyAnimation*
-    fun bg_QObject_CAST_SaveFile_(_self_ : QObject*) : QSaveFile*
-    fun bg_QObject_CAST_SequentialAnimationGroup_(_self_ : QObject*) : QSequentialAnimationGroup*
-    fun bg_QObject_CAST_Settings_(_self_ : QObject*) : QSettings*
-    fun bg_QObject_CAST_SharedMemory_(_self_ : QObject*) : QSharedMemory*
-    fun bg_QObject_CAST_SignalMapper_(_self_ : QObject*) : QSignalMapper*
-    fun bg_QObject_CAST_SocketNotifier_(_self_ : QObject*) : QSocketNotifier*
-    fun bg_QObject_CAST_SortFilterProxyModel_(_self_ : QObject*) : QSortFilterProxyModel*
-    fun bg_QObject_CAST_StringListModel_(_self_ : QObject*) : QStringListModel*
-    fun bg_QObject_CAST_TemporaryFile_(_self_ : QObject*) : QTemporaryFile*
-    fun bg_QObject_CAST_Thread_(_self_ : QObject*) : QThread*
-    fun bg_QObject_CAST_ThreadPool_(_self_ : QObject*) : QThreadPool*
-    fun bg_QObject_CAST_TimeLine_(_self_ : QObject*) : QTimeLine*
-    fun bg_QObject_CAST_Timer_(_self_ : QObject*) : QTimer*
-    fun bg_QObject_CAST_Translator_(_self_ : QObject*) : QTranslator*
-    fun bg_QObject_CAST_TransposeProxyModel_(_self_ : QObject*) : QTransposeProxyModel*
-    fun bg_QObject_CAST_TextDocument_(_self_ : QObject*) : QTextDocument*
-    fun bg_QObject_CAST_AbstractTextDocumentLayout_(_self_ : QObject*) : QAbstractTextDocumentLayout*
-    fun bg_QObject_CAST_Window_(_self_ : QObject*) : QWindow*
-    fun bg_QObject_CAST_Clipboard_(_self_ : QObject*) : QClipboard*
-    fun bg_QObject_CAST_Drag_(_self_ : QObject*) : QDrag*
-    fun bg_QObject_CAST_InputMethod_(_self_ : QObject*) : QInputMethod*
-    fun bg_QObject_CAST_GuiApplication_(_self_ : QObject*) : QGuiApplication*
-    fun bg_QObject_CAST_Movie_(_self_ : QObject*) : QMovie*
-    fun bg_QObject_CAST_OffscreenSurface_(_self_ : QObject*) : QOffscreenSurface*
-    fun bg_QObject_CAST_PaintDeviceWindow_(_self_ : QObject*) : QPaintDeviceWindow*
-    fun bg_QObject_CAST_PdfWriter_(_self_ : QObject*) : QPdfWriter*
-    fun bg_QObject_CAST_RasterWindow_(_self_ : QObject*) : QRasterWindow*
-    fun bg_QObject_CAST_Screen_(_self_ : QObject*) : QScreen*
-    fun bg_QObject_CAST_StandardItemModel_(_self_ : QObject*) : QStandardItemModel*
-    fun bg_QObject_CAST_StyleHints_(_self_ : QObject*) : QStyleHints*
-    fun bg_QObject_CAST_TextObject_(_self_ : QObject*) : QTextObject*
-    fun bg_QObject_CAST_TextBlockGroup_(_self_ : QObject*) : QTextBlockGroup*
-    fun bg_QObject_CAST_TextFrame_(_self_ : QObject*) : QTextFrame*
-    fun bg_QObject_CAST_SyntaxHighlighter_(_self_ : QObject*) : QSyntaxHighlighter*
-    fun bg_QObject_CAST_TextList_(_self_ : QObject*) : QTextList*
-    fun bg_QObject_CAST_TextTable_(_self_ : QObject*) : QTextTable*
-    fun bg_QObject_CAST_Validator_(_self_ : QObject*) : QValidator*
-    fun bg_QObject_CAST_IntValidator_(_self_ : QObject*) : QIntValidator*
-    fun bg_QObject_CAST_DoubleValidator_(_self_ : QObject*) : QDoubleValidator*
-    fun bg_QObject_CAST_RegularExpressionValidator_(_self_ : QObject*) : QRegularExpressionValidator*
-    fun bg_QObject_CAST_Widget_(_self_ : QObject*) : QWidget*
-    fun bg_QObject_CAST_AbstractButton_(_self_ : QObject*) : QAbstractButton*
-    fun bg_QObject_CAST_AbstractSpinBox_(_self_ : QObject*) : QAbstractSpinBox*
-    fun bg_QObject_CAST_AbstractSlider_(_self_ : QObject*) : QAbstractSlider*
-    fun bg_QObject_CAST_Slider_(_self_ : QObject*) : QSlider*
-    fun bg_QObject_CAST_Style_(_self_ : QObject*) : QStyle*
-    fun bg_QObject_CAST_TabBar_(_self_ : QObject*) : QTabBar*
-    fun bg_QObject_CAST_TabWidget_(_self_ : QObject*) : QTabWidget*
-    fun bg_QObject_CAST_RubberBand_(_self_ : QObject*) : QRubberBand*
-    fun bg_QObject_CAST_Frame_(_self_ : QObject*) : QFrame*
-    fun bg_QObject_CAST_AbstractItemDelegate_(_self_ : QObject*) : QAbstractItemDelegate*
-    fun bg_QObject_CAST_AbstractScrollArea_(_self_ : QObject*) : QAbstractScrollArea*
-    fun bg_QObject_CAST_AbstractItemView_(_self_ : QObject*) : QAbstractItemView*
-    fun bg_QObject_CAST_Action_(_self_ : QObject*) : QAction*
-    fun bg_QObject_CAST_ActionGroup_(_self_ : QObject*) : QActionGroup*
-    fun bg_QObject_CAST_Application_(_self_ : QObject*) : QApplication*
-    fun bg_QObject_CAST_Layout_(_self_ : QObject*) : QLayout*
-    fun bg_QObject_CAST_GridLayout_(_self_ : QObject*) : QGridLayout*
-    fun bg_QObject_CAST_BoxLayout_(_self_ : QObject*) : QBoxLayout*
-    fun bg_QObject_CAST_HBoxLayout_(_self_ : QObject*) : QHBoxLayout*
-    fun bg_QObject_CAST_VBoxLayout_(_self_ : QObject*) : QVBoxLayout*
-    fun bg_QObject_CAST_ButtonGroup_(_self_ : QObject*) : QButtonGroup*
-    fun bg_QObject_CAST_CalendarWidget_(_self_ : QObject*) : QCalendarWidget*
-    fun bg_QObject_CAST_CheckBox_(_self_ : QObject*) : QCheckBox*
-    fun bg_QObject_CAST_Dialog_(_self_ : QObject*) : QDialog*
-    fun bg_QObject_CAST_ColorDialog_(_self_ : QObject*) : QColorDialog*
-    fun bg_QObject_CAST_ColumnView_(_self_ : QObject*) : QColumnView*
-    fun bg_QObject_CAST_ComboBox_(_self_ : QObject*) : QComboBox*
-    fun bg_QObject_CAST_PushButton_(_self_ : QObject*) : QPushButton*
-    fun bg_QObject_CAST_CommandLinkButton_(_self_ : QObject*) : QCommandLinkButton*
-    fun bg_QObject_CAST_CommonStyle_(_self_ : QObject*) : QCommonStyle*
-    fun bg_QObject_CAST_Completer_(_self_ : QObject*) : QCompleter*
-    fun bg_QObject_CAST_DataWidgetMapper_(_self_ : QObject*) : QDataWidgetMapper*
-    fun bg_QObject_CAST_DateTimeEdit_(_self_ : QObject*) : QDateTimeEdit*
-    fun bg_QObject_CAST_TimeEdit_(_self_ : QObject*) : QTimeEdit*
-    fun bg_QObject_CAST_DateEdit_(_self_ : QObject*) : QDateEdit*
-    fun bg_QObject_CAST_DesktopWidget_(_self_ : QObject*) : QDesktopWidget*
-    fun bg_QObject_CAST_Dial_(_self_ : QObject*) : QDial*
-    fun bg_QObject_CAST_DialogButtonBox_(_self_ : QObject*) : QDialogButtonBox*
-    fun bg_QObject_CAST_DockWidget_(_self_ : QObject*) : QDockWidget*
-    fun bg_QObject_CAST_ErrorMessage_(_self_ : QObject*) : QErrorMessage*
-    fun bg_QObject_CAST_FileDialog_(_self_ : QObject*) : QFileDialog*
-    fun bg_QObject_CAST_FileSystemModel_(_self_ : QObject*) : QFileSystemModel*
-    fun bg_QObject_CAST_FocusFrame_(_self_ : QObject*) : QFocusFrame*
-    fun bg_QObject_CAST_FontComboBox_(_self_ : QObject*) : QFontComboBox*
-    fun bg_QObject_CAST_FontDialog_(_self_ : QObject*) : QFontDialog*
-    fun bg_QObject_CAST_FormLayout_(_self_ : QObject*) : QFormLayout*
-    fun bg_QObject_CAST_Gesture_(_self_ : QObject*) : QGesture*
-    fun bg_QObject_CAST_PanGesture_(_self_ : QObject*) : QPanGesture*
-    fun bg_QObject_CAST_PinchGesture_(_self_ : QObject*) : QPinchGesture*
-    fun bg_QObject_CAST_SwipeGesture_(_self_ : QObject*) : QSwipeGesture*
-    fun bg_QObject_CAST_TapGesture_(_self_ : QObject*) : QTapGesture*
-    fun bg_QObject_CAST_TapAndHoldGesture_(_self_ : QObject*) : QTapAndHoldGesture*
-    fun bg_QObject_CAST_GraphicsObject_(_self_ : QObject*) : QGraphicsObject*
-    fun bg_QObject_CAST_GraphicsTextItem_(_self_ : QObject*) : QGraphicsTextItem*
-    fun bg_QObject_CAST_GraphicsAnchor_(_self_ : QObject*) : QGraphicsAnchor*
-    fun bg_QObject_CAST_GraphicsEffect_(_self_ : QObject*) : QGraphicsEffect*
-    fun bg_QObject_CAST_GraphicsColorizeEffect_(_self_ : QObject*) : QGraphicsColorizeEffect*
-    fun bg_QObject_CAST_GraphicsBlurEffect_(_self_ : QObject*) : QGraphicsBlurEffect*
-    fun bg_QObject_CAST_GraphicsDropShadowEffect_(_self_ : QObject*) : QGraphicsDropShadowEffect*
-    fun bg_QObject_CAST_GraphicsOpacityEffect_(_self_ : QObject*) : QGraphicsOpacityEffect*
-    fun bg_QObject_CAST_GraphicsItemAnimation_(_self_ : QObject*) : QGraphicsItemAnimation*
-    fun bg_QObject_CAST_GraphicsWidget_(_self_ : QObject*) : QGraphicsWidget*
-    fun bg_QObject_CAST_GraphicsProxyWidget_(_self_ : QObject*) : QGraphicsProxyWidget*
-    fun bg_QObject_CAST_GraphicsScene_(_self_ : QObject*) : QGraphicsScene*
-    fun bg_QObject_CAST_GraphicsTransform_(_self_ : QObject*) : QGraphicsTransform*
-    fun bg_QObject_CAST_GraphicsScale_(_self_ : QObject*) : QGraphicsScale*
-    fun bg_QObject_CAST_GraphicsRotation_(_self_ : QObject*) : QGraphicsRotation*
-    fun bg_QObject_CAST_ScrollArea_(_self_ : QObject*) : QScrollArea*
-    fun bg_QObject_CAST_GraphicsView_(_self_ : QObject*) : QGraphicsView*
-    fun bg_QObject_CAST_GroupBox_(_self_ : QObject*) : QGroupBox*
-    fun bg_QObject_CAST_HeaderView_(_self_ : QObject*) : QHeaderView*
-    fun bg_QObject_CAST_LineEdit_(_self_ : QObject*) : QLineEdit*
-    fun bg_QObject_CAST_InputDialog_(_self_ : QObject*) : QInputDialog*
-    fun bg_QObject_CAST_ItemDelegate_(_self_ : QObject*) : QItemDelegate*
-    fun bg_QObject_CAST_KeySequenceEdit_(_self_ : QObject*) : QKeySequenceEdit*
-    fun bg_QObject_CAST_Label_(_self_ : QObject*) : QLabel*
-    fun bg_QObject_CAST_LcdNumber_(_self_ : QObject*) : QLCDNumber*
-    fun bg_QObject_CAST_ListView_(_self_ : QObject*) : QListView*
-    fun bg_QObject_CAST_ListWidget_(_self_ : QObject*) : QListWidget*
-    fun bg_QObject_CAST_MainWindow_(_self_ : QObject*) : QMainWindow*
-    fun bg_QObject_CAST_MdiArea_(_self_ : QObject*) : QMdiArea*
-    fun bg_QObject_CAST_MdiSubWindow_(_self_ : QObject*) : QMdiSubWindow*
-    fun bg_QObject_CAST_Menu_(_self_ : QObject*) : QMenu*
-    fun bg_QObject_CAST_MenuBar_(_self_ : QObject*) : QMenuBar*
-    fun bg_QObject_CAST_MessageBox_(_self_ : QObject*) : QMessageBox*
-    fun bg_QObject_CAST_TextEdit_(_self_ : QObject*) : QTextEdit*
-    fun bg_QObject_CAST_PlainTextEdit_(_self_ : QObject*) : QPlainTextEdit*
-    fun bg_QObject_CAST_PlainTextDocumentLayout_(_self_ : QObject*) : QPlainTextDocumentLayout*
-    fun bg_QObject_CAST_ProgressBar_(_self_ : QObject*) : QProgressBar*
-    fun bg_QObject_CAST_ProgressDialog_(_self_ : QObject*) : QProgressDialog*
-    fun bg_QObject_CAST_ProxyStyle_(_self_ : QObject*) : QProxyStyle*
-    fun bg_QObject_CAST_RadioButton_(_self_ : QObject*) : QRadioButton*
-    fun bg_QObject_CAST_ScrollBar_(_self_ : QObject*) : QScrollBar*
-    fun bg_QObject_CAST_Scroller_(_self_ : QObject*) : QScroller*
-    fun bg_QObject_CAST_Shortcut_(_self_ : QObject*) : QShortcut*
-    fun bg_QObject_CAST_SizeGrip_(_self_ : QObject*) : QSizeGrip*
-    fun bg_QObject_CAST_SpinBox_(_self_ : QObject*) : QSpinBox*
-    fun bg_QObject_CAST_DoubleSpinBox_(_self_ : QObject*) : QDoubleSpinBox*
-    fun bg_QObject_CAST_SplashScreen_(_self_ : QObject*) : QSplashScreen*
-    fun bg_QObject_CAST_Splitter_(_self_ : QObject*) : QSplitter*
-    fun bg_QObject_CAST_SplitterHandle_(_self_ : QObject*) : QSplitterHandle*
-    fun bg_QObject_CAST_StackedLayout_(_self_ : QObject*) : QStackedLayout*
-    fun bg_QObject_CAST_StackedWidget_(_self_ : QObject*) : QStackedWidget*
-    fun bg_QObject_CAST_StatusBar_(_self_ : QObject*) : QStatusBar*
-    fun bg_QObject_CAST_StyledItemDelegate_(_self_ : QObject*) : QStyledItemDelegate*
-    fun bg_QObject_CAST_SystemTrayIcon_(_self_ : QObject*) : QSystemTrayIcon*
-    fun bg_QObject_CAST_TableView_(_self_ : QObject*) : QTableView*
-    fun bg_QObject_CAST_TableWidget_(_self_ : QObject*) : QTableWidget*
-    fun bg_QObject_CAST_TextBrowser_(_self_ : QObject*) : QTextBrowser*
-    fun bg_QObject_CAST_ToolBar_(_self_ : QObject*) : QToolBar*
-    fun bg_QObject_CAST_ToolBox_(_self_ : QObject*) : QToolBox*
-    fun bg_QObject_CAST_ToolButton_(_self_ : QObject*) : QToolButton*
-    fun bg_QObject_CAST_TreeView_(_self_ : QObject*) : QTreeView*
-    fun bg_QObject_CAST_TreeWidget_(_self_ : QObject*) : QTreeWidget*
-    fun bg_QObject_CAST_UndoGroup_(_self_ : QObject*) : QUndoGroup*
-    fun bg_QObject_CAST_UndoStack_(_self_ : QObject*) : QUndoStack*
-    fun bg_QObject_CAST_UndoView_(_self_ : QObject*) : QUndoView*
-    fun bg_QObject_CAST_WidgetAction_(_self_ : QObject*) : QWidgetAction*
-    fun bg_QObject_CAST_Wizard_(_self_ : QObject*) : QWizard*
-    fun bg_QObject_CAST_WizardPage_(_self_ : QObject*) : QWizardPage*
+    fun bg_QObject_CAST_QAbstractAnimation_(_self_ : QObject*) : QAbstractAnimation*
+    fun bg_QObject_CAST_QAnimationDriver_(_self_ : QObject*) : QAnimationDriver*
+    fun bg_QObject_CAST_QEventLoop_(_self_ : QObject*) : QEventLoop*
+    fun bg_QObject_CAST_QAbstractEventDispatcher_(_self_ : QObject*) : QAbstractEventDispatcher*
+    fun bg_QObject_CAST_QAbstractItemModel_(_self_ : QObject*) : QAbstractItemModel*
+    fun bg_QObject_CAST_QAbstractTableModel_(_self_ : QObject*) : QAbstractTableModel*
+    fun bg_QObject_CAST_QAbstractListModel_(_self_ : QObject*) : QAbstractListModel*
+    fun bg_QObject_CAST_QAbstractProxyModel_(_self_ : QObject*) : QAbstractProxyModel*
+    fun bg_QObject_CAST_QAnimationGroup_(_self_ : QObject*) : QAnimationGroup*
+    fun bg_QObject_CAST_QIODevice_(_self_ : QObject*) : QIODevice*
+    fun bg_QObject_CAST_QBuffer_(_self_ : QObject*) : QBuffer*
+    fun bg_QObject_CAST_QCoreApplication_(_self_ : QObject*) : QCoreApplication*
+    fun bg_QObject_CAST_QConcatenateTablesProxyModel_(_self_ : QObject*) : QConcatenateTablesProxyModel*
+    fun bg_QObject_CAST_QFileDevice_(_self_ : QObject*) : QFileDevice*
+    fun bg_QObject_CAST_QFile_(_self_ : QObject*) : QFile*
+    fun bg_QObject_CAST_QFileSelector_(_self_ : QObject*) : QFileSelector*
+    fun bg_QObject_CAST_QFileSystemWatcher_(_self_ : QObject*) : QFileSystemWatcher*
+    fun bg_QObject_CAST_QIdentityProxyModel_(_self_ : QObject*) : QIdentityProxyModel*
+    fun bg_QObject_CAST_QItemSelectionModel_(_self_ : QObject*) : QItemSelectionModel*
+    fun bg_QObject_CAST_QLibrary_(_self_ : QObject*) : QLibrary*
+    fun bg_QObject_CAST_QMimeData_(_self_ : QObject*) : QMimeData*
+    fun bg_QObject_CAST_QObjectCleanupHandler_(_self_ : QObject*) : QObjectCleanupHandler*
+    fun bg_QObject_CAST_QParallelAnimationGroup_(_self_ : QObject*) : QParallelAnimationGroup*
+    fun bg_QObject_CAST_QPauseAnimation_(_self_ : QObject*) : QPauseAnimation*
+    fun bg_QObject_CAST_QProcess_(_self_ : QObject*) : QProcess*
+    fun bg_QObject_CAST_QVariantAnimation_(_self_ : QObject*) : QVariantAnimation*
+    fun bg_QObject_CAST_QPropertyAnimation_(_self_ : QObject*) : QPropertyAnimation*
+    fun bg_QObject_CAST_QSaveFile_(_self_ : QObject*) : QSaveFile*
+    fun bg_QObject_CAST_QSequentialAnimationGroup_(_self_ : QObject*) : QSequentialAnimationGroup*
+    fun bg_QObject_CAST_QSettings_(_self_ : QObject*) : QSettings*
+    fun bg_QObject_CAST_QSharedMemory_(_self_ : QObject*) : QSharedMemory*
+    fun bg_QObject_CAST_QSignalMapper_(_self_ : QObject*) : QSignalMapper*
+    fun bg_QObject_CAST_QSocketNotifier_(_self_ : QObject*) : QSocketNotifier*
+    fun bg_QObject_CAST_QSortFilterProxyModel_(_self_ : QObject*) : QSortFilterProxyModel*
+    fun bg_QObject_CAST_QStringListModel_(_self_ : QObject*) : QStringListModel*
+    fun bg_QObject_CAST_QTemporaryFile_(_self_ : QObject*) : QTemporaryFile*
+    fun bg_QObject_CAST_QThread_(_self_ : QObject*) : QThread*
+    fun bg_QObject_CAST_QThreadPool_(_self_ : QObject*) : QThreadPool*
+    fun bg_QObject_CAST_QTimeLine_(_self_ : QObject*) : QTimeLine*
+    fun bg_QObject_CAST_QTimer_(_self_ : QObject*) : QTimer*
+    fun bg_QObject_CAST_QTranslator_(_self_ : QObject*) : QTranslator*
+    fun bg_QObject_CAST_QTransposeProxyModel_(_self_ : QObject*) : QTransposeProxyModel*
+    fun bg_QObject_CAST_QTextDocument_(_self_ : QObject*) : QTextDocument*
+    fun bg_QObject_CAST_QAbstractTextDocumentLayout_(_self_ : QObject*) : QAbstractTextDocumentLayout*
+    fun bg_QObject_CAST_QWindow_(_self_ : QObject*) : QWindow*
+    fun bg_QObject_CAST_QClipboard_(_self_ : QObject*) : QClipboard*
+    fun bg_QObject_CAST_QDrag_(_self_ : QObject*) : QDrag*
+    fun bg_QObject_CAST_QInputMethod_(_self_ : QObject*) : QInputMethod*
+    fun bg_QObject_CAST_QGuiApplication_(_self_ : QObject*) : QGuiApplication*
+    fun bg_QObject_CAST_QMovie_(_self_ : QObject*) : QMovie*
+    fun bg_QObject_CAST_QOffscreenSurface_(_self_ : QObject*) : QOffscreenSurface*
+    fun bg_QObject_CAST_QPaintDeviceWindow_(_self_ : QObject*) : QPaintDeviceWindow*
+    fun bg_QObject_CAST_QPdfWriter_(_self_ : QObject*) : QPdfWriter*
+    fun bg_QObject_CAST_QRasterWindow_(_self_ : QObject*) : QRasterWindow*
+    fun bg_QObject_CAST_QScreen_(_self_ : QObject*) : QScreen*
+    fun bg_QObject_CAST_QStandardItemModel_(_self_ : QObject*) : QStandardItemModel*
+    fun bg_QObject_CAST_QStyleHints_(_self_ : QObject*) : QStyleHints*
+    fun bg_QObject_CAST_QTextObject_(_self_ : QObject*) : QTextObject*
+    fun bg_QObject_CAST_QTextBlockGroup_(_self_ : QObject*) : QTextBlockGroup*
+    fun bg_QObject_CAST_QTextFrame_(_self_ : QObject*) : QTextFrame*
+    fun bg_QObject_CAST_QSyntaxHighlighter_(_self_ : QObject*) : QSyntaxHighlighter*
+    fun bg_QObject_CAST_QTextList_(_self_ : QObject*) : QTextList*
+    fun bg_QObject_CAST_QTextTable_(_self_ : QObject*) : QTextTable*
+    fun bg_QObject_CAST_QValidator_(_self_ : QObject*) : QValidator*
+    fun bg_QObject_CAST_QIntValidator_(_self_ : QObject*) : QIntValidator*
+    fun bg_QObject_CAST_QDoubleValidator_(_self_ : QObject*) : QDoubleValidator*
+    fun bg_QObject_CAST_QRegularExpressionValidator_(_self_ : QObject*) : QRegularExpressionValidator*
+    fun bg_QObject_CAST_QWidget_(_self_ : QObject*) : QWidget*
+    fun bg_QObject_CAST_QAbstractButton_(_self_ : QObject*) : QAbstractButton*
+    fun bg_QObject_CAST_QAbstractSpinBox_(_self_ : QObject*) : QAbstractSpinBox*
+    fun bg_QObject_CAST_QAbstractSlider_(_self_ : QObject*) : QAbstractSlider*
+    fun bg_QObject_CAST_QSlider_(_self_ : QObject*) : QSlider*
+    fun bg_QObject_CAST_QStyle_(_self_ : QObject*) : QStyle*
+    fun bg_QObject_CAST_QTabBar_(_self_ : QObject*) : QTabBar*
+    fun bg_QObject_CAST_QTabWidget_(_self_ : QObject*) : QTabWidget*
+    fun bg_QObject_CAST_QRubberBand_(_self_ : QObject*) : QRubberBand*
+    fun bg_QObject_CAST_QFrame_(_self_ : QObject*) : QFrame*
+    fun bg_QObject_CAST_QAbstractItemDelegate_(_self_ : QObject*) : QAbstractItemDelegate*
+    fun bg_QObject_CAST_QAbstractScrollArea_(_self_ : QObject*) : QAbstractScrollArea*
+    fun bg_QObject_CAST_QAbstractItemView_(_self_ : QObject*) : QAbstractItemView*
+    fun bg_QObject_CAST_QAction_(_self_ : QObject*) : QAction*
+    fun bg_QObject_CAST_QActionGroup_(_self_ : QObject*) : QActionGroup*
+    fun bg_QObject_CAST_QApplication_(_self_ : QObject*) : QApplication*
+    fun bg_QObject_CAST_QLayout_(_self_ : QObject*) : QLayout*
+    fun bg_QObject_CAST_QGridLayout_(_self_ : QObject*) : QGridLayout*
+    fun bg_QObject_CAST_QBoxLayout_(_self_ : QObject*) : QBoxLayout*
+    fun bg_QObject_CAST_QHBoxLayout_(_self_ : QObject*) : QHBoxLayout*
+    fun bg_QObject_CAST_QVBoxLayout_(_self_ : QObject*) : QVBoxLayout*
+    fun bg_QObject_CAST_QButtonGroup_(_self_ : QObject*) : QButtonGroup*
+    fun bg_QObject_CAST_QCalendarWidget_(_self_ : QObject*) : QCalendarWidget*
+    fun bg_QObject_CAST_QCheckBox_(_self_ : QObject*) : QCheckBox*
+    fun bg_QObject_CAST_QDialog_(_self_ : QObject*) : QDialog*
+    fun bg_QObject_CAST_QColorDialog_(_self_ : QObject*) : QColorDialog*
+    fun bg_QObject_CAST_QColumnView_(_self_ : QObject*) : QColumnView*
+    fun bg_QObject_CAST_QComboBox_(_self_ : QObject*) : QComboBox*
+    fun bg_QObject_CAST_QPushButton_(_self_ : QObject*) : QPushButton*
+    fun bg_QObject_CAST_QCommandLinkButton_(_self_ : QObject*) : QCommandLinkButton*
+    fun bg_QObject_CAST_QCommonStyle_(_self_ : QObject*) : QCommonStyle*
+    fun bg_QObject_CAST_QCompleter_(_self_ : QObject*) : QCompleter*
+    fun bg_QObject_CAST_QDataWidgetMapper_(_self_ : QObject*) : QDataWidgetMapper*
+    fun bg_QObject_CAST_QDateTimeEdit_(_self_ : QObject*) : QDateTimeEdit*
+    fun bg_QObject_CAST_QTimeEdit_(_self_ : QObject*) : QTimeEdit*
+    fun bg_QObject_CAST_QDateEdit_(_self_ : QObject*) : QDateEdit*
+    fun bg_QObject_CAST_QDesktopWidget_(_self_ : QObject*) : QDesktopWidget*
+    fun bg_QObject_CAST_QDial_(_self_ : QObject*) : QDial*
+    fun bg_QObject_CAST_QDialogButtonBox_(_self_ : QObject*) : QDialogButtonBox*
+    fun bg_QObject_CAST_QDockWidget_(_self_ : QObject*) : QDockWidget*
+    fun bg_QObject_CAST_QErrorMessage_(_self_ : QObject*) : QErrorMessage*
+    fun bg_QObject_CAST_QFileDialog_(_self_ : QObject*) : QFileDialog*
+    fun bg_QObject_CAST_QFileSystemModel_(_self_ : QObject*) : QFileSystemModel*
+    fun bg_QObject_CAST_QFocusFrame_(_self_ : QObject*) : QFocusFrame*
+    fun bg_QObject_CAST_QFontComboBox_(_self_ : QObject*) : QFontComboBox*
+    fun bg_QObject_CAST_QFontDialog_(_self_ : QObject*) : QFontDialog*
+    fun bg_QObject_CAST_QFormLayout_(_self_ : QObject*) : QFormLayout*
+    fun bg_QObject_CAST_QGesture_(_self_ : QObject*) : QGesture*
+    fun bg_QObject_CAST_QPanGesture_(_self_ : QObject*) : QPanGesture*
+    fun bg_QObject_CAST_QPinchGesture_(_self_ : QObject*) : QPinchGesture*
+    fun bg_QObject_CAST_QSwipeGesture_(_self_ : QObject*) : QSwipeGesture*
+    fun bg_QObject_CAST_QTapGesture_(_self_ : QObject*) : QTapGesture*
+    fun bg_QObject_CAST_QTapAndHoldGesture_(_self_ : QObject*) : QTapAndHoldGesture*
+    fun bg_QObject_CAST_QGraphicsObject_(_self_ : QObject*) : QGraphicsObject*
+    fun bg_QObject_CAST_QGraphicsTextItem_(_self_ : QObject*) : QGraphicsTextItem*
+    fun bg_QObject_CAST_QGraphicsAnchor_(_self_ : QObject*) : QGraphicsAnchor*
+    fun bg_QObject_CAST_QGraphicsEffect_(_self_ : QObject*) : QGraphicsEffect*
+    fun bg_QObject_CAST_QGraphicsColorizeEffect_(_self_ : QObject*) : QGraphicsColorizeEffect*
+    fun bg_QObject_CAST_QGraphicsBlurEffect_(_self_ : QObject*) : QGraphicsBlurEffect*
+    fun bg_QObject_CAST_QGraphicsDropShadowEffect_(_self_ : QObject*) : QGraphicsDropShadowEffect*
+    fun bg_QObject_CAST_QGraphicsOpacityEffect_(_self_ : QObject*) : QGraphicsOpacityEffect*
+    fun bg_QObject_CAST_QGraphicsItemAnimation_(_self_ : QObject*) : QGraphicsItemAnimation*
+    fun bg_QObject_CAST_QGraphicsWidget_(_self_ : QObject*) : QGraphicsWidget*
+    fun bg_QObject_CAST_QGraphicsProxyWidget_(_self_ : QObject*) : QGraphicsProxyWidget*
+    fun bg_QObject_CAST_QGraphicsScene_(_self_ : QObject*) : QGraphicsScene*
+    fun bg_QObject_CAST_QGraphicsTransform_(_self_ : QObject*) : QGraphicsTransform*
+    fun bg_QObject_CAST_QGraphicsScale_(_self_ : QObject*) : QGraphicsScale*
+    fun bg_QObject_CAST_QGraphicsRotation_(_self_ : QObject*) : QGraphicsRotation*
+    fun bg_QObject_CAST_QScrollArea_(_self_ : QObject*) : QScrollArea*
+    fun bg_QObject_CAST_QGraphicsView_(_self_ : QObject*) : QGraphicsView*
+    fun bg_QObject_CAST_QGroupBox_(_self_ : QObject*) : QGroupBox*
+    fun bg_QObject_CAST_QHeaderView_(_self_ : QObject*) : QHeaderView*
+    fun bg_QObject_CAST_QLineEdit_(_self_ : QObject*) : QLineEdit*
+    fun bg_QObject_CAST_QInputDialog_(_self_ : QObject*) : QInputDialog*
+    fun bg_QObject_CAST_QItemDelegate_(_self_ : QObject*) : QItemDelegate*
+    fun bg_QObject_CAST_QKeySequenceEdit_(_self_ : QObject*) : QKeySequenceEdit*
+    fun bg_QObject_CAST_QLabel_(_self_ : QObject*) : QLabel*
+    fun bg_QObject_CAST_QLCDNumber_(_self_ : QObject*) : QLCDNumber*
+    fun bg_QObject_CAST_QListView_(_self_ : QObject*) : QListView*
+    fun bg_QObject_CAST_QListWidget_(_self_ : QObject*) : QListWidget*
+    fun bg_QObject_CAST_QMainWindow_(_self_ : QObject*) : QMainWindow*
+    fun bg_QObject_CAST_QMdiArea_(_self_ : QObject*) : QMdiArea*
+    fun bg_QObject_CAST_QMdiSubWindow_(_self_ : QObject*) : QMdiSubWindow*
+    fun bg_QObject_CAST_QMenu_(_self_ : QObject*) : QMenu*
+    fun bg_QObject_CAST_QMenuBar_(_self_ : QObject*) : QMenuBar*
+    fun bg_QObject_CAST_QMessageBox_(_self_ : QObject*) : QMessageBox*
+    fun bg_QObject_CAST_QTextEdit_(_self_ : QObject*) : QTextEdit*
+    fun bg_QObject_CAST_QPlainTextEdit_(_self_ : QObject*) : QPlainTextEdit*
+    fun bg_QObject_CAST_QPlainTextDocumentLayout_(_self_ : QObject*) : QPlainTextDocumentLayout*
+    fun bg_QObject_CAST_QProgressBar_(_self_ : QObject*) : QProgressBar*
+    fun bg_QObject_CAST_QProgressDialog_(_self_ : QObject*) : QProgressDialog*
+    fun bg_QObject_CAST_QProxyStyle_(_self_ : QObject*) : QProxyStyle*
+    fun bg_QObject_CAST_QRadioButton_(_self_ : QObject*) : QRadioButton*
+    fun bg_QObject_CAST_QScrollBar_(_self_ : QObject*) : QScrollBar*
+    fun bg_QObject_CAST_QScroller_(_self_ : QObject*) : QScroller*
+    fun bg_QObject_CAST_QShortcut_(_self_ : QObject*) : QShortcut*
+    fun bg_QObject_CAST_QSizeGrip_(_self_ : QObject*) : QSizeGrip*
+    fun bg_QObject_CAST_QSpinBox_(_self_ : QObject*) : QSpinBox*
+    fun bg_QObject_CAST_QDoubleSpinBox_(_self_ : QObject*) : QDoubleSpinBox*
+    fun bg_QObject_CAST_QSplashScreen_(_self_ : QObject*) : QSplashScreen*
+    fun bg_QObject_CAST_QSplitter_(_self_ : QObject*) : QSplitter*
+    fun bg_QObject_CAST_QSplitterHandle_(_self_ : QObject*) : QSplitterHandle*
+    fun bg_QObject_CAST_QStackedLayout_(_self_ : QObject*) : QStackedLayout*
+    fun bg_QObject_CAST_QStackedWidget_(_self_ : QObject*) : QStackedWidget*
+    fun bg_QObject_CAST_QStatusBar_(_self_ : QObject*) : QStatusBar*
+    fun bg_QObject_CAST_QStyledItemDelegate_(_self_ : QObject*) : QStyledItemDelegate*
+    fun bg_QObject_CAST_QSystemTrayIcon_(_self_ : QObject*) : QSystemTrayIcon*
+    fun bg_QObject_CAST_QTableView_(_self_ : QObject*) : QTableView*
+    fun bg_QObject_CAST_QTableWidget_(_self_ : QObject*) : QTableWidget*
+    fun bg_QObject_CAST_QTextBrowser_(_self_ : QObject*) : QTextBrowser*
+    fun bg_QObject_CAST_QToolBar_(_self_ : QObject*) : QToolBar*
+    fun bg_QObject_CAST_QToolBox_(_self_ : QObject*) : QToolBox*
+    fun bg_QObject_CAST_QToolButton_(_self_ : QObject*) : QToolButton*
+    fun bg_QObject_CAST_QTreeView_(_self_ : QObject*) : QTreeView*
+    fun bg_QObject_CAST_QTreeWidget_(_self_ : QObject*) : QTreeWidget*
+    fun bg_QObject_CAST_QUndoGroup_(_self_ : QObject*) : QUndoGroup*
+    fun bg_QObject_CAST_QUndoStack_(_self_ : QObject*) : QUndoStack*
+    fun bg_QObject_CAST_QUndoView_(_self_ : QObject*) : QUndoView*
+    fun bg_QObject_CAST_QWidgetAction_(_self_ : QObject*) : QWidgetAction*
+    fun bg_QObject_CAST_QWizard_(_self_ : QObject*) : QWizard*
+    fun bg_QObject_CAST_QWizardPage_(_self_ : QObject*) : QWizardPage*
     fun bg_QObject_DISCOVER_int_void(_self_ : QObject*, bg_class : Int32*, bg_crystal : Void**) : Void*
     fun bg_BgInherit_QObject_JUMPTABLE_BgJumptable_QObject_R(_self_ : QObject*, table : BgJumptable_QObject*) : Void
     fun bg_BgInherit_QObject_SET_META_BindgenQtMetaObject(_self_ : QObject*, meta : Void*) : Void
@@ -9246,7 +9337,6 @@ module Qt
     fun bg_QAbstractAnimation_metaObject_(_self_ : QAbstractAnimation*) : QMetaObject*
     fun bg_QAbstractAnimation_qt_metacast_const_char_X(_self_ : QAbstractAnimation*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractAnimation_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractAnimation*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractAnimation_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractAnimation_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractAnimation__CONSTRUCT_QObject_X(parent : QObject*) : QAbstractAnimation*
     fun bg_QAbstractAnimation_state_(_self_ : QAbstractAnimation*) : ::Qt::AbstractAnimation::State
@@ -9301,7 +9391,6 @@ module Qt
     fun bg_QAnimationDriver_metaObject_(_self_ : QAnimationDriver*) : QMetaObject*
     fun bg_QAnimationDriver_qt_metacast_const_char_X(_self_ : QAnimationDriver*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAnimationDriver_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAnimationDriver*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAnimationDriver_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAnimationDriver_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAnimationDriver__CONSTRUCT_QObject_X(parent : QObject*) : QAnimationDriver*
     fun bg_QAnimationDriver_advance_(_self_ : QAnimationDriver*) : Void
@@ -9341,7 +9430,6 @@ module Qt
     fun bg_QEventLoop_metaObject_(_self_ : QEventLoop*) : QMetaObject*
     fun bg_QEventLoop_qt_metacast_const_char_X(_self_ : QEventLoop*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QEventLoop_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QEventLoop*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QEventLoop_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QEventLoop_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QEventLoop__CONSTRUCT_QObject_X(parent : QObject*) : QEventLoop*
     fun bg_QEventLoop_processEvents_(_self_ : QEventLoop*) : Bool
@@ -9373,7 +9461,6 @@ module Qt
     fun bg_QAbstractEventDispatcher_metaObject_(_self_ : QAbstractEventDispatcher*) : QMetaObject*
     fun bg_QAbstractEventDispatcher_qt_metacast_const_char_X(_self_ : QAbstractEventDispatcher*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractEventDispatcher_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractEventDispatcher*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractEventDispatcher_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractEventDispatcher_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractEventDispatcher__CONSTRUCT_QObject_X(parent : QObject*) : QAbstractEventDispatcher*
     fun bg_QAbstractEventDispatcher_instance_STATIC_QThread_X(thread : QThread*) : QAbstractEventDispatcher*
@@ -9472,7 +9559,6 @@ module Qt
     fun bg_QAbstractItemModel_metaObject_(_self_ : QAbstractItemModel*) : QMetaObject*
     fun bg_QAbstractItemModel_qt_metacast_const_char_X(_self_ : QAbstractItemModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractItemModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractItemModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractItemModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractItemModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractItemModel__CONSTRUCT_QObject_X(parent : QObject*) : QAbstractItemModel*
     fun bg_QAbstractItemModel_hasIndex_int_int(_self_ : QAbstractItemModel*, row : Int32, column : Int32) : Bool
@@ -9634,7 +9720,6 @@ module Qt
     fun bg_QAbstractTableModel_metaObject_(_self_ : QAbstractTableModel*) : QMetaObject*
     fun bg_QAbstractTableModel_qt_metacast_const_char_X(_self_ : QAbstractTableModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractTableModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractTableModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractTableModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractTableModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractTableModel__CONSTRUCT_QObject_X(parent : QObject*) : QAbstractTableModel*
     fun bg_QAbstractTableModel_index_int_int(_self_ : QAbstractTableModel*, row : Int32, column : Int32) : QModelIndex*
@@ -9731,7 +9816,6 @@ module Qt
     fun bg_QAbstractListModel_metaObject_(_self_ : QAbstractListModel*) : QMetaObject*
     fun bg_QAbstractListModel_qt_metacast_const_char_X(_self_ : QAbstractListModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractListModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractListModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractListModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractListModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractListModel__CONSTRUCT_QObject_X(parent : QObject*) : QAbstractListModel*
     fun bg_QAbstractListModel_index_int_int(_self_ : QAbstractListModel*, row : Int32, column : Int32) : QModelIndex*
@@ -9829,7 +9913,6 @@ module Qt
     fun bg_QAbstractProxyModel_metaObject_(_self_ : QAbstractProxyModel*) : QMetaObject*
     fun bg_QAbstractProxyModel_qt_metacast_const_char_X(_self_ : QAbstractProxyModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractProxyModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractProxyModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractProxyModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractProxyModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractProxyModel__CONSTRUCT_QObject_X(parent : QObject*) : QAbstractProxyModel*
     fun bg_QAbstractProxyModel_setSourceModel_QAbstractItemModel_X(_self_ : QAbstractProxyModel*, source_model : QAbstractItemModel*) : Void
@@ -9938,7 +10021,6 @@ module Qt
     fun bg_QAnimationGroup_metaObject_(_self_ : QAnimationGroup*) : QMetaObject*
     fun bg_QAnimationGroup_qt_metacast_const_char_X(_self_ : QAnimationGroup*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAnimationGroup_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAnimationGroup*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAnimationGroup_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAnimationGroup_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAnimationGroup__CONSTRUCT_QObject_X(parent : QObject*) : QAnimationGroup*
     fun bg_QAnimationGroup_animationAt_int(_self_ : QAnimationGroup*, index : Int32) : QAbstractAnimation*
@@ -10019,7 +10101,6 @@ module Qt
     fun bg_QIODevice_metaObject_(_self_ : QIODevice*) : QMetaObject*
     fun bg_QIODevice_qt_metacast_const_char_X(_self_ : QIODevice*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QIODevice_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QIODevice*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QIODevice_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QIODevice_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QIODevice__CONSTRUCT_() : QIODevice*
     fun bg_QIODevice__CONSTRUCT_QObject_X(parent : QObject*) : QIODevice*
@@ -10120,7 +10201,6 @@ module Qt
     fun bg_QBuffer_metaObject_(_self_ : QBuffer*) : QMetaObject*
     fun bg_QBuffer_qt_metacast_const_char_X(_self_ : QBuffer*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QBuffer_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QBuffer*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QBuffer_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QBuffer_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QBuffer__CONSTRUCT_QObject_X(parent : QObject*) : QBuffer*
     fun bg_QBuffer_buffer_(_self_ : QBuffer*) : CrystalString
@@ -10204,7 +10284,7 @@ module Qt
     fun bg_QLocale_toInt_const_QString_R_bool_X(_self_ : QLocale*, s : CrystalString, ok : Bool*) : Int32
     fun bg_QLocale_toUInt_const_QString_R_bool_X(_self_ : QLocale*, s : CrystalString, ok : Bool*) : UInt32
     fun bg_QLocale_toLong_const_QString_R_bool_X(_self_ : QLocale*, s : CrystalString, ok : Bool*) : LibC::Long
-    fun bg_QLocale_toULong_const_QString_R_bool_X(_self_ : QLocale*, s : CrystalString, ok : Bool*) : UInt64
+    fun bg_QLocale_toULong_const_QString_R_bool_X(_self_ : QLocale*, s : CrystalString, ok : Bool*) : LibC::ULong
     fun bg_QLocale_toLongLong_const_QString_R_bool_X(_self_ : QLocale*, s : CrystalString, ok : Bool*) : Int64
     fun bg_QLocale_toULongLong_const_QString_R_bool_X(_self_ : QLocale*, s : CrystalString, ok : Bool*) : UInt64
     fun bg_QLocale_toFloat_const_QString_R_bool_X(_self_ : QLocale*, s : CrystalString, ok : Bool*) : Float32
@@ -10212,7 +10292,7 @@ module Qt
     fun bg_QLocale_toString_qlonglong(_self_ : QLocale*, i : Int64) : CrystalString
     fun bg_QLocale_toString_qulonglong(_self_ : QLocale*, i : UInt64) : CrystalString
     fun bg_QLocale_toString_long(_self_ : QLocale*, i : LibC::Long) : CrystalString
-    fun bg_QLocale_toString_ulong(_self_ : QLocale*, i : UInt64) : CrystalString
+    fun bg_QLocale_toString_ulong(_self_ : QLocale*, i : LibC::ULong) : CrystalString
     fun bg_QLocale_toString_short(_self_ : QLocale*, i : Int16) : CrystalString
     fun bg_QLocale_toString_ushort(_self_ : QLocale*, i : UInt16) : CrystalString
     fun bg_QLocale_toString_int(_self_ : QLocale*, i : Int32) : CrystalString
@@ -10630,6 +10710,7 @@ module Qt
     fun bg_QUrl__CONSTRUCT_const_QString_R_QUrl__ParsingMode(url : CrystalString, mode : ::Qt::Url::ParsingMode) : QUrl*
     fun bg_QUrl__OPERATOR_assign_const_QString_R(_self_ : QUrl*, url : CrystalString) : QUrl*
     fun bg_QUrl_swap_QUrl_R(_self_ : QUrl*, other : QUrl*) : Void
+    fun bg_QUrl_setUrl_const_QString_R(_self_ : QUrl*, url : CrystalString) : Void
     fun bg_QUrl_setUrl_const_QString_R_QUrl__ParsingMode(_self_ : QUrl*, url : CrystalString, mode : ::Qt::Url::ParsingMode) : Void
     fun bg_QUrl_url_(_self_ : QUrl*) : CrystalString
     fun bg_QUrl_url_QUrl__FormattingOptions(_self_ : QUrl*, options : Url::FormattingOptions) : CrystalString
@@ -10650,29 +10731,36 @@ module Qt
     fun bg_QUrl_clear_(_self_ : QUrl*) : Void
     fun bg_QUrl_setScheme_const_QString_R(_self_ : QUrl*, scheme : CrystalString) : Void
     fun bg_QUrl_scheme_(_self_ : QUrl*) : CrystalString
+    fun bg_QUrl_setAuthority_const_QString_R(_self_ : QUrl*, authority : CrystalString) : Void
     fun bg_QUrl_setAuthority_const_QString_R_QUrl__ParsingMode(_self_ : QUrl*, authority : CrystalString, mode : ::Qt::Url::ParsingMode) : Void
     fun bg_QUrl_authority_(_self_ : QUrl*) : CrystalString
     fun bg_QUrl_authority_QUrl__ComponentFormattingOptions(_self_ : QUrl*, options : ::Qt::Url::ComponentFormattingOptions) : CrystalString
+    fun bg_QUrl_setUserInfo_const_QString_R(_self_ : QUrl*, user_info : CrystalString) : Void
     fun bg_QUrl_setUserInfo_const_QString_R_QUrl__ParsingMode(_self_ : QUrl*, user_info : CrystalString, mode : ::Qt::Url::ParsingMode) : Void
     fun bg_QUrl_userInfo_(_self_ : QUrl*) : CrystalString
     fun bg_QUrl_userInfo_QUrl__ComponentFormattingOptions(_self_ : QUrl*, options : ::Qt::Url::ComponentFormattingOptions) : CrystalString
+    fun bg_QUrl_setUserName_const_QString_R(_self_ : QUrl*, user_name : CrystalString) : Void
     fun bg_QUrl_setUserName_const_QString_R_QUrl__ParsingMode(_self_ : QUrl*, user_name : CrystalString, mode : ::Qt::Url::ParsingMode) : Void
     fun bg_QUrl_userName_(_self_ : QUrl*) : CrystalString
     fun bg_QUrl_userName_QUrl__ComponentFormattingOptions(_self_ : QUrl*, options : ::Qt::Url::ComponentFormattingOptions) : CrystalString
+    fun bg_QUrl_setPassword_const_QString_R(_self_ : QUrl*, password : CrystalString) : Void
     fun bg_QUrl_setPassword_const_QString_R_QUrl__ParsingMode(_self_ : QUrl*, password : CrystalString, mode : ::Qt::Url::ParsingMode) : Void
     fun bg_QUrl_password_(_self_ : QUrl*) : CrystalString
     fun bg_QUrl_password_QUrl__ComponentFormattingOptions(_self_ : QUrl*, unnamed_arg_0 : ::Qt::Url::ComponentFormattingOptions) : CrystalString
+    fun bg_QUrl_setHost_const_QString_R(_self_ : QUrl*, host : CrystalString) : Void
     fun bg_QUrl_setHost_const_QString_R_QUrl__ParsingMode(_self_ : QUrl*, host : CrystalString, mode : ::Qt::Url::ParsingMode) : Void
     fun bg_QUrl_host_(_self_ : QUrl*) : CrystalString
     fun bg_QUrl_host_QUrl__ComponentFormattingOptions(_self_ : QUrl*, unnamed_arg_0 : ::Qt::Url::ComponentFormattingOptions) : CrystalString
     fun bg_QUrl_setPort_int(_self_ : QUrl*, port : Int32) : Void
     fun bg_QUrl_port_int(_self_ : QUrl*, default_port : Int32) : Int32
+    fun bg_QUrl_setPath_const_QString_R(_self_ : QUrl*, path : CrystalString) : Void
     fun bg_QUrl_setPath_const_QString_R_QUrl__ParsingMode(_self_ : QUrl*, path : CrystalString, mode : ::Qt::Url::ParsingMode) : Void
     fun bg_QUrl_path_(_self_ : QUrl*) : CrystalString
     fun bg_QUrl_path_QUrl__ComponentFormattingOptions(_self_ : QUrl*, options : ::Qt::Url::ComponentFormattingOptions) : CrystalString
     fun bg_QUrl_fileName_(_self_ : QUrl*) : CrystalString
     fun bg_QUrl_fileName_QUrl__ComponentFormattingOptions(_self_ : QUrl*, options : ::Qt::Url::ComponentFormattingOptions) : CrystalString
     fun bg_QUrl_hasQuery_(_self_ : QUrl*) : Bool
+    fun bg_QUrl_setQuery_const_QString_R(_self_ : QUrl*, query : CrystalString) : Void
     fun bg_QUrl_setQuery_const_QString_R_QUrl__ParsingMode(_self_ : QUrl*, query : CrystalString, mode : ::Qt::Url::ParsingMode) : Void
     fun bg_QUrl_setQuery_const_QUrlQuery_R(_self_ : QUrl*, query : QUrlQuery*) : Void
     fun bg_QUrl_query_(_self_ : QUrl*) : CrystalString
@@ -10680,6 +10768,7 @@ module Qt
     fun bg_QUrl_hasFragment_(_self_ : QUrl*) : Bool
     fun bg_QUrl_fragment_(_self_ : QUrl*) : CrystalString
     fun bg_QUrl_fragment_QUrl__ComponentFormattingOptions(_self_ : QUrl*, options : ::Qt::Url::ComponentFormattingOptions) : CrystalString
+    fun bg_QUrl_setFragment_const_QString_R(_self_ : QUrl*, fragment : CrystalString) : Void
     fun bg_QUrl_setFragment_const_QString_R_QUrl__ParsingMode(_self_ : QUrl*, fragment : CrystalString, mode : ::Qt::Url::ParsingMode) : Void
     fun bg_QUrl_resolved_const_QUrl_R(_self_ : QUrl*, relative : QUrl*) : QUrl*
     fun bg_QUrl_isRelative_(_self_ : QUrl*) : Bool
@@ -11191,58 +11280,58 @@ module Qt
     fun bg_QEvent_d_SETTER_QEventPrivate_X(_self_ : QEvent*, d : QEventPrivate*) : Void
     fun bg_QEvent_t_GETTER_(_self_ : QEvent*) : UInt16
     fun bg_QEvent_t_SETTER_ushort(_self_ : QEvent*, t : UInt16) : Void
-    fun bg_QEvent_CAST_TimerEvent_(_self_ : QEvent*) : QTimerEvent*
-    fun bg_QEvent_CAST_ChildEvent_(_self_ : QEvent*) : QChildEvent*
-    fun bg_QEvent_CAST_DynamicPropertyChangeEvent_(_self_ : QEvent*) : QDynamicPropertyChangeEvent*
-    fun bg_QEvent_CAST_DeferredDeleteEvent_(_self_ : QEvent*) : QDeferredDeleteEvent*
-    fun bg_QEvent_CAST_InputEvent_(_self_ : QEvent*) : QInputEvent*
-    fun bg_QEvent_CAST_EnterEvent_(_self_ : QEvent*) : QEnterEvent*
-    fun bg_QEvent_CAST_MouseEvent_(_self_ : QEvent*) : QMouseEvent*
-    fun bg_QEvent_CAST_HoverEvent_(_self_ : QEvent*) : QHoverEvent*
-    fun bg_QEvent_CAST_WheelEvent_(_self_ : QEvent*) : QWheelEvent*
-    fun bg_QEvent_CAST_TabletEvent_(_self_ : QEvent*) : QTabletEvent*
-    fun bg_QEvent_CAST_NativeGestureEvent_(_self_ : QEvent*) : QNativeGestureEvent*
-    fun bg_QEvent_CAST_KeyEvent_(_self_ : QEvent*) : QKeyEvent*
-    fun bg_QEvent_CAST_FocusEvent_(_self_ : QEvent*) : QFocusEvent*
-    fun bg_QEvent_CAST_PaintEvent_(_self_ : QEvent*) : QPaintEvent*
-    fun bg_QEvent_CAST_MoveEvent_(_self_ : QEvent*) : QMoveEvent*
-    fun bg_QEvent_CAST_ExposeEvent_(_self_ : QEvent*) : QExposeEvent*
-    fun bg_QEvent_CAST_PlatformSurfaceEvent_(_self_ : QEvent*) : QPlatformSurfaceEvent*
-    fun bg_QEvent_CAST_ResizeEvent_(_self_ : QEvent*) : QResizeEvent*
-    fun bg_QEvent_CAST_CloseEvent_(_self_ : QEvent*) : QCloseEvent*
-    fun bg_QEvent_CAST_IconDragEvent_(_self_ : QEvent*) : QIconDragEvent*
-    fun bg_QEvent_CAST_ShowEvent_(_self_ : QEvent*) : QShowEvent*
-    fun bg_QEvent_CAST_HideEvent_(_self_ : QEvent*) : QHideEvent*
-    fun bg_QEvent_CAST_ContextMenuEvent_(_self_ : QEvent*) : QContextMenuEvent*
-    fun bg_QEvent_CAST_InputMethodEvent_(_self_ : QEvent*) : QInputMethodEvent*
-    fun bg_QEvent_CAST_InputMethodQueryEvent_(_self_ : QEvent*) : QInputMethodQueryEvent*
-    fun bg_QEvent_CAST_DropEvent_(_self_ : QEvent*) : QDropEvent*
-    fun bg_QEvent_CAST_DragMoveEvent_(_self_ : QEvent*) : QDragMoveEvent*
-    fun bg_QEvent_CAST_DragEnterEvent_(_self_ : QEvent*) : QDragEnterEvent*
-    fun bg_QEvent_CAST_DragLeaveEvent_(_self_ : QEvent*) : QDragLeaveEvent*
-    fun bg_QEvent_CAST_HelpEvent_(_self_ : QEvent*) : QHelpEvent*
-    fun bg_QEvent_CAST_StatusTipEvent_(_self_ : QEvent*) : QStatusTipEvent*
-    fun bg_QEvent_CAST_WhatsThisClickedEvent_(_self_ : QEvent*) : QWhatsThisClickedEvent*
-    fun bg_QEvent_CAST_ActionEvent_(_self_ : QEvent*) : QActionEvent*
-    fun bg_QEvent_CAST_FileOpenEvent_(_self_ : QEvent*) : QFileOpenEvent*
-    fun bg_QEvent_CAST_ToolBarChangeEvent_(_self_ : QEvent*) : QToolBarChangeEvent*
-    fun bg_QEvent_CAST_ShortcutEvent_(_self_ : QEvent*) : QShortcutEvent*
-    fun bg_QEvent_CAST_WindowStateChangeEvent_(_self_ : QEvent*) : QWindowStateChangeEvent*
-    fun bg_QEvent_CAST_TouchEvent_(_self_ : QEvent*) : QTouchEvent*
-    fun bg_QEvent_CAST_ScrollPrepareEvent_(_self_ : QEvent*) : QScrollPrepareEvent*
-    fun bg_QEvent_CAST_ScrollEvent_(_self_ : QEvent*) : QScrollEvent*
-    fun bg_QEvent_CAST_ScreenOrientationChangeEvent_(_self_ : QEvent*) : QScreenOrientationChangeEvent*
-    fun bg_QEvent_CAST_ApplicationStateChangeEvent_(_self_ : QEvent*) : QApplicationStateChangeEvent*
-    fun bg_QEvent_CAST_GestureEvent_(_self_ : QEvent*) : QGestureEvent*
-    fun bg_QEvent_CAST_GraphicsSceneEvent_(_self_ : QEvent*) : QGraphicsSceneEvent*
-    fun bg_QEvent_CAST_GraphicsSceneMouseEvent_(_self_ : QEvent*) : QGraphicsSceneMouseEvent*
-    fun bg_QEvent_CAST_GraphicsSceneWheelEvent_(_self_ : QEvent*) : QGraphicsSceneWheelEvent*
-    fun bg_QEvent_CAST_GraphicsSceneContextMenuEvent_(_self_ : QEvent*) : QGraphicsSceneContextMenuEvent*
-    fun bg_QEvent_CAST_GraphicsSceneHoverEvent_(_self_ : QEvent*) : QGraphicsSceneHoverEvent*
-    fun bg_QEvent_CAST_GraphicsSceneHelpEvent_(_self_ : QEvent*) : QGraphicsSceneHelpEvent*
-    fun bg_QEvent_CAST_GraphicsSceneDragDropEvent_(_self_ : QEvent*) : QGraphicsSceneDragDropEvent*
-    fun bg_QEvent_CAST_GraphicsSceneResizeEvent_(_self_ : QEvent*) : QGraphicsSceneResizeEvent*
-    fun bg_QEvent_CAST_GraphicsSceneMoveEvent_(_self_ : QEvent*) : QGraphicsSceneMoveEvent*
+    fun bg_QEvent_CAST_QTimerEvent_(_self_ : QEvent*) : QTimerEvent*
+    fun bg_QEvent_CAST_QChildEvent_(_self_ : QEvent*) : QChildEvent*
+    fun bg_QEvent_CAST_QDynamicPropertyChangeEvent_(_self_ : QEvent*) : QDynamicPropertyChangeEvent*
+    fun bg_QEvent_CAST_QDeferredDeleteEvent_(_self_ : QEvent*) : QDeferredDeleteEvent*
+    fun bg_QEvent_CAST_QInputEvent_(_self_ : QEvent*) : QInputEvent*
+    fun bg_QEvent_CAST_QEnterEvent_(_self_ : QEvent*) : QEnterEvent*
+    fun bg_QEvent_CAST_QMouseEvent_(_self_ : QEvent*) : QMouseEvent*
+    fun bg_QEvent_CAST_QHoverEvent_(_self_ : QEvent*) : QHoverEvent*
+    fun bg_QEvent_CAST_QWheelEvent_(_self_ : QEvent*) : QWheelEvent*
+    fun bg_QEvent_CAST_QTabletEvent_(_self_ : QEvent*) : QTabletEvent*
+    fun bg_QEvent_CAST_QNativeGestureEvent_(_self_ : QEvent*) : QNativeGestureEvent*
+    fun bg_QEvent_CAST_QKeyEvent_(_self_ : QEvent*) : QKeyEvent*
+    fun bg_QEvent_CAST_QFocusEvent_(_self_ : QEvent*) : QFocusEvent*
+    fun bg_QEvent_CAST_QPaintEvent_(_self_ : QEvent*) : QPaintEvent*
+    fun bg_QEvent_CAST_QMoveEvent_(_self_ : QEvent*) : QMoveEvent*
+    fun bg_QEvent_CAST_QExposeEvent_(_self_ : QEvent*) : QExposeEvent*
+    fun bg_QEvent_CAST_QPlatformSurfaceEvent_(_self_ : QEvent*) : QPlatformSurfaceEvent*
+    fun bg_QEvent_CAST_QResizeEvent_(_self_ : QEvent*) : QResizeEvent*
+    fun bg_QEvent_CAST_QCloseEvent_(_self_ : QEvent*) : QCloseEvent*
+    fun bg_QEvent_CAST_QIconDragEvent_(_self_ : QEvent*) : QIconDragEvent*
+    fun bg_QEvent_CAST_QShowEvent_(_self_ : QEvent*) : QShowEvent*
+    fun bg_QEvent_CAST_QHideEvent_(_self_ : QEvent*) : QHideEvent*
+    fun bg_QEvent_CAST_QContextMenuEvent_(_self_ : QEvent*) : QContextMenuEvent*
+    fun bg_QEvent_CAST_QInputMethodEvent_(_self_ : QEvent*) : QInputMethodEvent*
+    fun bg_QEvent_CAST_QInputMethodQueryEvent_(_self_ : QEvent*) : QInputMethodQueryEvent*
+    fun bg_QEvent_CAST_QDropEvent_(_self_ : QEvent*) : QDropEvent*
+    fun bg_QEvent_CAST_QDragMoveEvent_(_self_ : QEvent*) : QDragMoveEvent*
+    fun bg_QEvent_CAST_QDragEnterEvent_(_self_ : QEvent*) : QDragEnterEvent*
+    fun bg_QEvent_CAST_QDragLeaveEvent_(_self_ : QEvent*) : QDragLeaveEvent*
+    fun bg_QEvent_CAST_QHelpEvent_(_self_ : QEvent*) : QHelpEvent*
+    fun bg_QEvent_CAST_QStatusTipEvent_(_self_ : QEvent*) : QStatusTipEvent*
+    fun bg_QEvent_CAST_QWhatsThisClickedEvent_(_self_ : QEvent*) : QWhatsThisClickedEvent*
+    fun bg_QEvent_CAST_QActionEvent_(_self_ : QEvent*) : QActionEvent*
+    fun bg_QEvent_CAST_QFileOpenEvent_(_self_ : QEvent*) : QFileOpenEvent*
+    fun bg_QEvent_CAST_QToolBarChangeEvent_(_self_ : QEvent*) : QToolBarChangeEvent*
+    fun bg_QEvent_CAST_QShortcutEvent_(_self_ : QEvent*) : QShortcutEvent*
+    fun bg_QEvent_CAST_QWindowStateChangeEvent_(_self_ : QEvent*) : QWindowStateChangeEvent*
+    fun bg_QEvent_CAST_QTouchEvent_(_self_ : QEvent*) : QTouchEvent*
+    fun bg_QEvent_CAST_QScrollPrepareEvent_(_self_ : QEvent*) : QScrollPrepareEvent*
+    fun bg_QEvent_CAST_QScrollEvent_(_self_ : QEvent*) : QScrollEvent*
+    fun bg_QEvent_CAST_QScreenOrientationChangeEvent_(_self_ : QEvent*) : QScreenOrientationChangeEvent*
+    fun bg_QEvent_CAST_QApplicationStateChangeEvent_(_self_ : QEvent*) : QApplicationStateChangeEvent*
+    fun bg_QEvent_CAST_QGestureEvent_(_self_ : QEvent*) : QGestureEvent*
+    fun bg_QEvent_CAST_QGraphicsSceneEvent_(_self_ : QEvent*) : QGraphicsSceneEvent*
+    fun bg_QEvent_CAST_QGraphicsSceneMouseEvent_(_self_ : QEvent*) : QGraphicsSceneMouseEvent*
+    fun bg_QEvent_CAST_QGraphicsSceneWheelEvent_(_self_ : QEvent*) : QGraphicsSceneWheelEvent*
+    fun bg_QEvent_CAST_QGraphicsSceneContextMenuEvent_(_self_ : QEvent*) : QGraphicsSceneContextMenuEvent*
+    fun bg_QEvent_CAST_QGraphicsSceneHoverEvent_(_self_ : QEvent*) : QGraphicsSceneHoverEvent*
+    fun bg_QEvent_CAST_QGraphicsSceneHelpEvent_(_self_ : QEvent*) : QGraphicsSceneHelpEvent*
+    fun bg_QEvent_CAST_QGraphicsSceneDragDropEvent_(_self_ : QEvent*) : QGraphicsSceneDragDropEvent*
+    fun bg_QEvent_CAST_QGraphicsSceneResizeEvent_(_self_ : QEvent*) : QGraphicsSceneResizeEvent*
+    fun bg_QEvent_CAST_QGraphicsSceneMoveEvent_(_self_ : QEvent*) : QGraphicsSceneMoveEvent*
     fun bg_QEvent_DISCOVER_int_void(_self_ : QEvent*, bg_class : Int32*, bg_crystal : Void**) : Void*
     fun bg_QTimerEvent__CONSTRUCT_int(timer_id : Int32) : QTimerEvent*
     fun bg_QTimerEvent_timerId_(_self_ : QTimerEvent*) : Int32
@@ -11270,10 +11359,10 @@ module Qt
     fun bg_QCoreApplication_metaObject_(_self_ : QCoreApplication*) : QMetaObject*
     fun bg_QCoreApplication_qt_metacast_const_char_X(_self_ : QCoreApplication*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QCoreApplication_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QCoreApplication*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QCoreApplication_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QCoreApplication_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QCoreApplication__CONSTRUCT_int_R_char_XX_int(argc : Int32*, argv : UInt8**, unnamed_arg_2 : Int32) : QCoreApplication*
     fun bg_QCoreApplication_arguments_STATIC_() : ContainerQListQString*
+    fun bg_QCoreApplication_setAttribute_STATIC_Qt__ApplicationAttribute(attribute : ::Qt::ApplicationAttribute) : Void
     fun bg_QCoreApplication_setAttribute_STATIC_Qt__ApplicationAttribute_bool(attribute : ::Qt::ApplicationAttribute, on : Bool) : Void
     fun bg_QCoreApplication_testAttribute_STATIC_Qt__ApplicationAttribute(attribute : ::Qt::ApplicationAttribute) : Bool
     fun bg_QCoreApplication_setOrganizationDomain_STATIC_const_QString_R(org_domain : CrystalString) : Void
@@ -11310,7 +11399,6 @@ module Qt
     fun bg_QCoreApplication_removeLibraryPath_STATIC_const_QString_R(unnamed_arg_0 : CrystalString) : Void
     fun bg_QCoreApplication_installTranslator_STATIC_QTranslator_X(message_file : QTranslator*) : Bool
     fun bg_QCoreApplication_removeTranslator_STATIC_QTranslator_X(message_file : QTranslator*) : Bool
-    fun bg_QCoreApplication_translate_STATIC_const_char_X_const_char_X(context : UInt8*, key : UInt8*) : CrystalString
     fun bg_QCoreApplication_translate_STATIC_const_char_X_const_char_X_const_char_X_int(context : UInt8*, key : UInt8*, disambiguation : UInt8*, n : Int32) : CrystalString
     fun bg_QCoreApplication_installNativeEventFilter_QAbstractNativeEventFilter_X(_self_ : QCoreApplication*, filter_obj : QAbstractNativeEventFilter*) : Void
     fun bg_QCoreApplication_removeNativeEventFilter_QAbstractNativeEventFilter_X(_self_ : QCoreApplication*, filter_obj : QAbstractNativeEventFilter*) : Void
@@ -11348,7 +11436,6 @@ module Qt
     fun bg_QObject_customEvent_SUPER_QEvent_X(_self_ : QCoreApplication*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_SUPER_const_QMetaMethod_R(_self_ : QCoreApplication*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(_self_ : QCoreApplication*, signal : QMetaMethod*) : Void
-    fun bg_QCommandLineParser_tr_STATIC_const_char_X(source_text : UInt8*) : CrystalString
     fun bg_QCommandLineParser_tr_STATIC_const_char_X_const_char_X_int(source_text : UInt8*, disambiguation : UInt8*, n : Int32) : CrystalString
     fun bg_QCommandLineParser__CONSTRUCT_() : QCommandLineParser*
     fun bg_QCommandLineParser_setSingleDashWordOptionMode_QCommandLineParser__SingleDashWordOptionMode(_self_ : QCommandLineParser*, parsing_mode : ::Qt::CommandLineParser::SingleDashWordOptionMode) : Void
@@ -11381,7 +11468,6 @@ module Qt
     fun bg_QConcatenateTablesProxyModel_metaObject_(_self_ : QConcatenateTablesProxyModel*) : QMetaObject*
     fun bg_QConcatenateTablesProxyModel_qt_metacast_const_char_X(_self_ : QConcatenateTablesProxyModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QConcatenateTablesProxyModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QConcatenateTablesProxyModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QConcatenateTablesProxyModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QConcatenateTablesProxyModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QConcatenateTablesProxyModel__CONSTRUCT_QObject_X(parent : QObject*) : QConcatenateTablesProxyModel*
     fun bg_QConcatenateTablesProxyModel_sourceModels_(_self_ : QConcatenateTablesProxyModel*) : ContainerQListQAbstractItemModelX*
@@ -11691,11 +11777,15 @@ module Qt
     fun bg_QDeadlineTimer_setTimerType_Qt__TimerType(_self_ : QDeadlineTimer*, type : ::Qt::TimerType) : Void
     fun bg_QDeadlineTimer_remainingTime_(_self_ : QDeadlineTimer*) : Int64
     fun bg_QDeadlineTimer_remainingTimeNSecs_(_self_ : QDeadlineTimer*) : Int64
+    fun bg_QDeadlineTimer_setRemainingTime_qint64(_self_ : QDeadlineTimer*, msecs : Int64) : Void
     fun bg_QDeadlineTimer_setRemainingTime_qint64_Qt__TimerType(_self_ : QDeadlineTimer*, msecs : Int64, type : ::Qt::TimerType) : Void
+    fun bg_QDeadlineTimer_setPreciseRemainingTime_qint64(_self_ : QDeadlineTimer*, secs : Int64) : Void
     fun bg_QDeadlineTimer_setPreciseRemainingTime_qint64_qint64_Qt__TimerType(_self_ : QDeadlineTimer*, secs : Int64, nsecs : Int64, type : ::Qt::TimerType) : Void
     fun bg_QDeadlineTimer_deadline_(_self_ : QDeadlineTimer*) : Int64
     fun bg_QDeadlineTimer_deadlineNSecs_(_self_ : QDeadlineTimer*) : Int64
+    fun bg_QDeadlineTimer_setDeadline_qint64(_self_ : QDeadlineTimer*, msecs : Int64) : Void
     fun bg_QDeadlineTimer_setDeadline_qint64_Qt__TimerType(_self_ : QDeadlineTimer*, msecs : Int64, timer_type : ::Qt::TimerType) : Void
+    fun bg_QDeadlineTimer_setPreciseDeadline_qint64(_self_ : QDeadlineTimer*, secs : Int64) : Void
     fun bg_QDeadlineTimer_setPreciseDeadline_qint64_qint64_Qt__TimerType(_self_ : QDeadlineTimer*, secs : Int64, nsecs : Int64, type : ::Qt::TimerType) : Void
     fun bg_QDeadlineTimer_addNSecs_STATIC_QDeadlineTimer_qint64(dt : QDeadlineTimer*, nsecs : Int64) : QDeadlineTimer*
     fun bg_QDeadlineTimer_current_STATIC_Qt__TimerType(timer_type : ::Qt::TimerType) : QDeadlineTimer*
@@ -11717,7 +11807,6 @@ module Qt
     fun bg_QFileDevice_metaObject_(_self_ : QFileDevice*) : QMetaObject*
     fun bg_QFileDevice_qt_metacast_const_char_X(_self_ : QFileDevice*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QFileDevice_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QFileDevice*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QFileDevice_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QFileDevice_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QFileDevice_error_(_self_ : QFileDevice*) : ::Qt::FileDevice::FileError
     fun bg_QFileDevice_unsetError_(_self_ : QFileDevice*) : Void
@@ -11791,7 +11880,6 @@ module Qt
     fun bg_QFile_metaObject_(_self_ : QFile*) : QMetaObject*
     fun bg_QFile_qt_metacast_const_char_X(_self_ : QFile*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QFile_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QFile*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QFile_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QFile_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QFile__CONSTRUCT_() : QFile*
     fun bg_QFile__CONSTRUCT_const_QString_R(name : CrystalString) : QFile*
@@ -12057,7 +12145,6 @@ module Qt
     fun bg_QFileSelector_metaObject_(_self_ : QFileSelector*) : QMetaObject*
     fun bg_QFileSelector_qt_metacast_const_char_X(_self_ : QFileSelector*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QFileSelector_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QFileSelector*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QFileSelector_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QFileSelector_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QFileSelector__CONSTRUCT_QObject_X(parent : QObject*) : QFileSelector*
     fun bg_QFileSelector_select_const_QString_R(_self_ : QFileSelector*, file_path : CrystalString) : CrystalString
@@ -12085,7 +12172,6 @@ module Qt
     fun bg_QFileSystemWatcher_metaObject_(_self_ : QFileSystemWatcher*) : QMetaObject*
     fun bg_QFileSystemWatcher_qt_metacast_const_char_X(_self_ : QFileSystemWatcher*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QFileSystemWatcher_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QFileSystemWatcher*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QFileSystemWatcher_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QFileSystemWatcher_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QFileSystemWatcher__CONSTRUCT_QObject_X(parent : QObject*) : QFileSystemWatcher*
     fun bg_QFileSystemWatcher__CONSTRUCT_const_QStringList_R_QObject_X(paths : ContainerQListQString*, parent : QObject*) : QFileSystemWatcher*
@@ -12115,14 +12201,12 @@ module Qt
     fun bg_BgInherit_QFileSystemWatcher_JUMPTABLE_BgJumptable_QFileSystemWatcher_R(_self_ : QFileSystemWatcher*, table : BgJumptable_QFileSystemWatcher*) : Void
     fun bg_BgInherit_QFileSystemWatcher_SET_META_BindgenQtMetaObject(_self_ : QFileSystemWatcher*, meta : Void*) : Void
     fun bg_QRunnable_run_(_self_ : QRunnable*) : Void
-    fun bg_QRunnable__CONSTRUCT_() : QRunnable*
     fun bg_QRunnable_autoDelete_(_self_ : QRunnable*) : Bool
     fun bg_QRunnable_setAutoDelete_bool(_self_ : QRunnable*, _auto_delete : Bool) : Void
     fun bg_QRunnable__OPERATOR_assign_const_QRunnable_R(_self_ : QRunnable*, unnamed_arg_0 : QRunnable*) : QRunnable*
     fun bg_QIdentityProxyModel_metaObject_(_self_ : QIdentityProxyModel*) : QMetaObject*
     fun bg_QIdentityProxyModel_qt_metacast_const_char_X(_self_ : QIdentityProxyModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QIdentityProxyModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QIdentityProxyModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QIdentityProxyModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QIdentityProxyModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QIdentityProxyModel__CONSTRUCT_QObject_X(parent : QObject*) : QIdentityProxyModel*
     fun bg_QIdentityProxyModel_columnCount_(_self_ : QIdentityProxyModel*) : Int32
@@ -12260,7 +12344,6 @@ module Qt
     fun bg_QItemSelectionModel_metaObject_(_self_ : QItemSelectionModel*) : QMetaObject*
     fun bg_QItemSelectionModel_qt_metacast_const_char_X(_self_ : QItemSelectionModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QItemSelectionModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QItemSelectionModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QItemSelectionModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QItemSelectionModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QItemSelectionModel__CONSTRUCT_QAbstractItemModel_X(model : QAbstractItemModel*) : QItemSelectionModel*
     fun bg_QItemSelectionModel__CONSTRUCT_QAbstractItemModel_X_QObject_X(model : QAbstractItemModel*, parent : QObject*) : QItemSelectionModel*
@@ -12514,7 +12597,6 @@ module Qt
     fun bg_QLibrary_metaObject_(_self_ : QLibrary*) : QMetaObject*
     fun bg_QLibrary_qt_metacast_const_char_X(_self_ : QLibrary*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QLibrary_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QLibrary*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QLibrary_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QLibrary_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QLibrary__CONSTRUCT_QObject_X(parent : QObject*) : QLibrary*
     fun bg_QLibrary__CONSTRUCT_const_QString_R_QObject_X(file_name : CrystalString, parent : QObject*) : QLibrary*
@@ -12602,16 +12684,16 @@ module Qt
     fun bg_QPoint_dotProduct_STATIC_const_QPoint_R_const_QPoint_R(p1 : QPoint, p2 : QPoint) : Int32
     fun bg_QPoint__COPY_const_QPoint_R(unnamed_arg_0 : QPoint) : QPoint
     fun bg_QPoint__OPERATOR_assign_const_QPoint_R(_self_ : QPoint*, unnamed_arg_0 : QPoint) : QPoint
-    fun bg_QPoint__OPERATOR_eq_const_QPoint_R(_self_ : QPoint*, unnamed_arg_0 : QPoint) : Bool
-    fun bg_QPoint__OPERATOR_ne_const_QPoint_R(_self_ : QPoint*, unnamed_arg_0 : QPoint) : Bool
-    fun bg_QPoint__OPERATOR_add_const_QPoint_R(_self_ : QPoint*, unnamed_arg_0 : QPoint) : QPoint
-    fun bg_QPoint__OPERATOR_sub_const_QPoint_R(_self_ : QPoint*, unnamed_arg_0 : QPoint) : QPoint
-    fun bg_QPoint__OPERATOR_mul_float(_self_ : QPoint*, unnamed_arg_0 : Float32) : QPoint
-    fun bg_QPoint__OPERATOR_mul_double(_self_ : QPoint*, unnamed_arg_0 : Float64) : QPoint
-    fun bg_QPoint__OPERATOR_mul_int(_self_ : QPoint*, unnamed_arg_0 : Int32) : QPoint
+    fun bg_QPoint__OPERATOR_eq_const_QPoint_R(_self_ : QPoint*, p2 : QPoint) : Bool
+    fun bg_QPoint__OPERATOR_ne_const_QPoint_R(_self_ : QPoint*, p2 : QPoint) : Bool
+    fun bg_QPoint__OPERATOR_add_const_QPoint_R(_self_ : QPoint*, p2 : QPoint) : QPoint
+    fun bg_QPoint__OPERATOR_sub_const_QPoint_R(_self_ : QPoint*, p2 : QPoint) : QPoint
+    fun bg_QPoint__OPERATOR_mul_float(_self_ : QPoint*, factor : Float32) : QPoint
+    fun bg_QPoint__OPERATOR_mul_double(_self_ : QPoint*, factor : Float64) : QPoint
+    fun bg_QPoint__OPERATOR_mul_int(_self_ : QPoint*, factor : Int32) : QPoint
     fun bg_QPoint__OPERATOR_plus_(_self_ : QPoint*) : QPoint
     fun bg_QPoint__OPERATOR_neg_(_self_ : QPoint*) : QPoint
-    fun bg_QPoint__OPERATOR_div_qreal(_self_ : QPoint*, unnamed_arg_0 : Float64) : QPoint
+    fun bg_QPoint__OPERATOR_div_qreal(_self_ : QPoint*, c : Float64) : QPoint
     fun bg_QPoint__OPERATOR_mul_const_QMatrix_R(_self_ : QPoint*, m : QMatrix*) : QPoint
     fun bg_QPoint__OPERATOR_mul_const_QTransform_R(_self_ : QPoint*, m : QTransform*) : QPoint
     fun bg_QPoint__OPERATOR_mul_const_QMatrix4x4_R(_self_ : QPoint*, matrix : QMatrix4x4*) : QPoint
@@ -12635,14 +12717,14 @@ module Qt
     fun bg_QPointF_toPoint_(_self_ : QPointF*) : QPoint
     fun bg_QPointF__COPY_const_QPointF_R(unnamed_arg_0 : QPointF) : QPointF
     fun bg_QPointF__OPERATOR_assign_const_QPointF_R(_self_ : QPointF*, unnamed_arg_0 : QPointF) : QPointF
-    fun bg_QPointF__OPERATOR_eq_const_QPointF_R(_self_ : QPointF*, unnamed_arg_0 : QPointF) : Bool
-    fun bg_QPointF__OPERATOR_ne_const_QPointF_R(_self_ : QPointF*, unnamed_arg_0 : QPointF) : Bool
-    fun bg_QPointF__OPERATOR_add_const_QPointF_R(_self_ : QPointF*, unnamed_arg_0 : QPointF) : QPointF
-    fun bg_QPointF__OPERATOR_sub_const_QPointF_R(_self_ : QPointF*, unnamed_arg_0 : QPointF) : QPointF
-    fun bg_QPointF__OPERATOR_mul_qreal(_self_ : QPointF*, unnamed_arg_0 : Float64) : QPointF
+    fun bg_QPointF__OPERATOR_eq_const_QPointF_R(_self_ : QPointF*, p2 : QPointF) : Bool
+    fun bg_QPointF__OPERATOR_ne_const_QPointF_R(_self_ : QPointF*, p2 : QPointF) : Bool
+    fun bg_QPointF__OPERATOR_add_const_QPointF_R(_self_ : QPointF*, p2 : QPointF) : QPointF
+    fun bg_QPointF__OPERATOR_sub_const_QPointF_R(_self_ : QPointF*, p2 : QPointF) : QPointF
+    fun bg_QPointF__OPERATOR_mul_qreal(_self_ : QPointF*, c : Float64) : QPointF
     fun bg_QPointF__OPERATOR_plus_(_self_ : QPointF*) : QPointF
     fun bg_QPointF__OPERATOR_neg_(_self_ : QPointF*) : QPointF
-    fun bg_QPointF__OPERATOR_div_qreal(_self_ : QPointF*, unnamed_arg_0 : Float64) : QPointF
+    fun bg_QPointF__OPERATOR_div_qreal(_self_ : QPointF*, divisor : Float64) : QPointF
     fun bg_QPointF__OPERATOR_mul_const_QMatrix_R(_self_ : QPointF*, m : QMatrix*) : QPointF
     fun bg_QPointF__OPERATOR_mul_const_QTransform_R(_self_ : QPointF*, m : QTransform*) : QPointF
     fun bg_QPointF__OPERATOR_mul_const_QMatrix4x4_R(_self_ : QPointF*, matrix : QMatrix4x4*) : QPointF
@@ -12753,8 +12835,8 @@ module Qt
     fun bg_QMargins__OPERATOR_div_assign_qreal(_self_ : QMargins*, unnamed_arg_0 : Float64) : QMargins*
     fun bg_QMargins__COPY_const_QMargins_R(unnamed_arg_0 : QMargins*) : QMargins*
     fun bg_QMargins__OPERATOR_assign_const_QMargins_R(_self_ : QMargins*, unnamed_arg_0 : QMargins*) : QMargins*
-    fun bg_QMargins__OPERATOR_eq_const_QMargins_R(_self_ : QMargins*, unnamed_arg_0 : QMargins*) : Bool
-    fun bg_QMargins__OPERATOR_ne_const_QMargins_R(_self_ : QMargins*, unnamed_arg_0 : QMargins*) : Bool
+    fun bg_QMargins__OPERATOR_eq_const_QMargins_R(_self_ : QMargins*, m2 : QMargins*) : Bool
+    fun bg_QMargins__OPERATOR_ne_const_QMargins_R(_self_ : QMargins*, m2 : QMargins*) : Bool
     fun bg_QMargins__OPERATOR_add_const_QMargins_R(_self_ : QMargins*, m2 : QMargins*) : QMargins*
     fun bg_QMargins__OPERATOR_sub_const_QMargins_R(_self_ : QMargins*, m2 : QMargins*) : QMargins*
     fun bg_QMargins__OPERATOR_add_int(_self_ : QMargins*, rhs : Int32) : QMargins*
@@ -12886,7 +12968,6 @@ module Qt
     fun bg_QMimeData_metaObject_(_self_ : QMimeData*) : QMetaObject*
     fun bg_QMimeData_qt_metacast_const_char_X(_self_ : QMimeData*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QMimeData_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QMimeData*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QMimeData_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QMimeData_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QMimeData__CONSTRUCT_() : QMimeData*
     fun bg_QMimeData_urls_(_self_ : QMimeData*) : ContainerQListQUrl*
@@ -12968,7 +13049,6 @@ module Qt
     fun bg_QObjectCleanupHandler_metaObject_(_self_ : QObjectCleanupHandler*) : QMetaObject*
     fun bg_QObjectCleanupHandler_qt_metacast_const_char_X(_self_ : QObjectCleanupHandler*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QObjectCleanupHandler_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QObjectCleanupHandler*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QObjectCleanupHandler_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QObjectCleanupHandler_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QObjectCleanupHandler__CONSTRUCT_() : QObjectCleanupHandler*
     fun bg_QObjectCleanupHandler_add_QObject_X(_self_ : QObjectCleanupHandler*, object : QObject*) : QObject*
@@ -13031,7 +13111,6 @@ module Qt
     fun bg_QParallelAnimationGroup_metaObject_(_self_ : QParallelAnimationGroup*) : QMetaObject*
     fun bg_QParallelAnimationGroup_qt_metacast_const_char_X(_self_ : QParallelAnimationGroup*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QParallelAnimationGroup_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QParallelAnimationGroup*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QParallelAnimationGroup_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QParallelAnimationGroup_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QParallelAnimationGroup__CONSTRUCT_QObject_X(parent : QObject*) : QParallelAnimationGroup*
     fun bg_QParallelAnimationGroup_duration_(_self_ : QParallelAnimationGroup*) : Int32
@@ -13063,7 +13142,6 @@ module Qt
     fun bg_QPauseAnimation_metaObject_(_self_ : QPauseAnimation*) : QMetaObject*
     fun bg_QPauseAnimation_qt_metacast_const_char_X(_self_ : QPauseAnimation*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QPauseAnimation_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QPauseAnimation*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QPauseAnimation_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QPauseAnimation_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QPauseAnimation__CONSTRUCT_QObject_X(parent : QObject*) : QPauseAnimation*
     fun bg_QPauseAnimation__CONSTRUCT_int_QObject_X(msecs : Int32, parent : QObject*) : QPauseAnimation*
@@ -13113,7 +13191,6 @@ module Qt
     fun bg_QProcess_metaObject_(_self_ : QProcess*) : QMetaObject*
     fun bg_QProcess_qt_metacast_const_char_X(_self_ : QProcess*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QProcess_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QProcess*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QProcess_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QProcess_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QProcess__CONSTRUCT_QObject_X(parent : QObject*) : QProcess*
     fun bg_QProcess_start_const_QString_R_const_QStringList_R(_self_ : QProcess*, program : CrystalString, arguments : ContainerQListQString*) : Void
@@ -13226,7 +13303,6 @@ module Qt
     fun bg_QVariantAnimation_metaObject_(_self_ : QVariantAnimation*) : QMetaObject*
     fun bg_QVariantAnimation_qt_metacast_const_char_X(_self_ : QVariantAnimation*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QVariantAnimation_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QVariantAnimation*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QVariantAnimation_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QVariantAnimation_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QVariantAnimation__CONSTRUCT_QObject_X(parent : QObject*) : QVariantAnimation*
     fun bg_QVariantAnimation_startValue_(_self_ : QVariantAnimation*) : CrystalVariant
@@ -13277,7 +13353,6 @@ module Qt
     fun bg_QPropertyAnimation_metaObject_(_self_ : QPropertyAnimation*) : QMetaObject*
     fun bg_QPropertyAnimation_qt_metacast_const_char_X(_self_ : QPropertyAnimation*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QPropertyAnimation_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QPropertyAnimation*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QPropertyAnimation_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QPropertyAnimation_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QPropertyAnimation__CONSTRUCT_QObject_X(parent : QObject*) : QPropertyAnimation*
     fun bg_QPropertyAnimation__CONSTRUCT_QObject_X_const_QByteArray_R_QObject_X(target : QObject*, property_name : CrystalString, parent : QObject*) : QPropertyAnimation*
@@ -13396,12 +13471,12 @@ module Qt
     fun bg_QSize__OPERATOR_div_assign_qreal(_self_ : QSize*, c : Float64) : QSize
     fun bg_QSize__COPY_const_QSize_R(unnamed_arg_0 : QSize) : QSize
     fun bg_QSize__OPERATOR_assign_const_QSize_R(_self_ : QSize*, unnamed_arg_0 : QSize) : QSize
-    fun bg_QSize__OPERATOR_eq_const_QSize_R(_self_ : QSize*, unnamed_arg_0 : QSize) : Bool
-    fun bg_QSize__OPERATOR_ne_const_QSize_R(_self_ : QSize*, unnamed_arg_0 : QSize) : Bool
-    fun bg_QSize__OPERATOR_add_const_QSize_R(_self_ : QSize*, unnamed_arg_0 : QSize) : QSize
-    fun bg_QSize__OPERATOR_sub_const_QSize_R(_self_ : QSize*, unnamed_arg_0 : QSize) : QSize
-    fun bg_QSize__OPERATOR_mul_qreal(_self_ : QSize*, unnamed_arg_0 : Float64) : QSize
-    fun bg_QSize__OPERATOR_div_qreal(_self_ : QSize*, unnamed_arg_0 : Float64) : QSize
+    fun bg_QSize__OPERATOR_eq_const_QSize_R(_self_ : QSize*, s2 : QSize) : Bool
+    fun bg_QSize__OPERATOR_ne_const_QSize_R(_self_ : QSize*, s2 : QSize) : Bool
+    fun bg_QSize__OPERATOR_add_const_QSize_R(_self_ : QSize*, s2 : QSize) : QSize
+    fun bg_QSize__OPERATOR_sub_const_QSize_R(_self_ : QSize*, s2 : QSize) : QSize
+    fun bg_QSize__OPERATOR_mul_qreal(_self_ : QSize*, c : Float64) : QSize
+    fun bg_QSize__OPERATOR_div_qreal(_self_ : QSize*, c : Float64) : QSize
     fun bg_QSizeF__CONSTRUCT_() : QSizeF
     fun bg_QSizeF__CONSTRUCT_const_QSize_R(sz : QSize) : QSizeF
     fun bg_QSizeF__CONSTRUCT_qreal_qreal(w : Float64, h : Float64) : QSizeF
@@ -13431,12 +13506,12 @@ module Qt
     fun bg_QSizeF_toSize_(_self_ : QSizeF*) : QSize
     fun bg_QSizeF__COPY_const_QSizeF_R(unnamed_arg_0 : QSizeF) : QSizeF
     fun bg_QSizeF__OPERATOR_assign_const_QSizeF_R(_self_ : QSizeF*, unnamed_arg_0 : QSizeF) : QSizeF
-    fun bg_QSizeF__OPERATOR_eq_const_QSizeF_R(_self_ : QSizeF*, unnamed_arg_0 : QSizeF) : Bool
-    fun bg_QSizeF__OPERATOR_ne_const_QSizeF_R(_self_ : QSizeF*, unnamed_arg_0 : QSizeF) : Bool
-    fun bg_QSizeF__OPERATOR_add_const_QSizeF_R(_self_ : QSizeF*, unnamed_arg_0 : QSizeF) : QSizeF
-    fun bg_QSizeF__OPERATOR_sub_const_QSizeF_R(_self_ : QSizeF*, unnamed_arg_0 : QSizeF) : QSizeF
-    fun bg_QSizeF__OPERATOR_mul_qreal(_self_ : QSizeF*, unnamed_arg_0 : Float64) : QSizeF
-    fun bg_QSizeF__OPERATOR_div_qreal(_self_ : QSizeF*, unnamed_arg_0 : Float64) : QSizeF
+    fun bg_QSizeF__OPERATOR_eq_const_QSizeF_R(_self_ : QSizeF*, s2 : QSizeF) : Bool
+    fun bg_QSizeF__OPERATOR_ne_const_QSizeF_R(_self_ : QSizeF*, s2 : QSizeF) : Bool
+    fun bg_QSizeF__OPERATOR_add_const_QSizeF_R(_self_ : QSizeF*, s2 : QSizeF) : QSizeF
+    fun bg_QSizeF__OPERATOR_sub_const_QSizeF_R(_self_ : QSizeF*, s2 : QSizeF) : QSizeF
+    fun bg_QSizeF__OPERATOR_mul_qreal(_self_ : QSizeF*, c : Float64) : QSizeF
+    fun bg_QSizeF__OPERATOR_div_qreal(_self_ : QSizeF*, c : Float64) : QSizeF
     fun bg_QRect__CONSTRUCT_() : QRect
     fun bg_QRect__CONSTRUCT_const_QPoint_R_const_QPoint_R(topleft : QPoint, bottomright : QPoint) : QRect
     fun bg_QRect__CONSTRUCT_const_QPoint_R_const_QSize_R(topleft : QPoint, size : QSize) : QRect
@@ -13511,8 +13586,8 @@ module Qt
     fun bg_QRect__OPERATOR_sub_assign_const_QMargins_R(_self_ : QRect*, margins : QMargins*) : QRect
     fun bg_QRect__COPY_const_QRect_R(unnamed_arg_0 : QRect) : QRect
     fun bg_QRect__OPERATOR_assign_const_QRect_R(_self_ : QRect*, unnamed_arg_0 : QRect) : QRect
-    fun bg_QRect__OPERATOR_eq_const_QRect_R(_self_ : QRect*, unnamed_arg_0 : QRect) : Bool
-    fun bg_QRect__OPERATOR_ne_const_QRect_R(_self_ : QRect*, unnamed_arg_0 : QRect) : Bool
+    fun bg_QRect__OPERATOR_eq_const_QRect_R(_self_ : QRect*, r2 : QRect) : Bool
+    fun bg_QRect__OPERATOR_ne_const_QRect_R(_self_ : QRect*, r2 : QRect) : Bool
     fun bg_QRect__OPERATOR_add_const_QMargins_R(_self_ : QRect*, margins : QMargins*) : QRect
     fun bg_QRect__OPERATOR_sub_const_QMargins_R(_self_ : QRect*, rhs : QMargins*) : QRect
     fun bg_QRectF__CONSTRUCT_() : QRectF
@@ -13591,8 +13666,8 @@ module Qt
     fun bg_QRectF_toAlignedRect_(_self_ : QRectF*) : QRect
     fun bg_QRectF__COPY_const_QRectF_R(unnamed_arg_0 : QRectF) : QRectF
     fun bg_QRectF__OPERATOR_assign_const_QRectF_R(_self_ : QRectF*, unnamed_arg_0 : QRectF) : QRectF
-    fun bg_QRectF__OPERATOR_eq_const_QRectF_R(_self_ : QRectF*, unnamed_arg_0 : QRectF) : Bool
-    fun bg_QRectF__OPERATOR_ne_const_QRectF_R(_self_ : QRectF*, unnamed_arg_0 : QRectF) : Bool
+    fun bg_QRectF__OPERATOR_eq_const_QRectF_R(_self_ : QRectF*, r2 : QRectF) : Bool
+    fun bg_QRectF__OPERATOR_ne_const_QRectF_R(_self_ : QRectF*, r2 : QRectF) : Bool
     fun bg_QRectF__OPERATOR_add_const_QMarginsF_R(_self_ : QRectF*, rhs : QMarginsF*) : QRectF
     fun bg_QRectF__OPERATOR_sub_const_QMarginsF_R(_self_ : QRectF*, rhs : QMarginsF*) : QRectF
     fun bg_QResource__CONSTRUCT_() : QResource*
@@ -13624,7 +13699,6 @@ module Qt
     fun bg_QSaveFile_metaObject_(_self_ : QSaveFile*) : QMetaObject*
     fun bg_QSaveFile_qt_metacast_const_char_X(_self_ : QSaveFile*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSaveFile_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSaveFile*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSaveFile_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSaveFile_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSaveFile__CONSTRUCT_const_QString_R(name : CrystalString) : QSaveFile*
     fun bg_QSaveFile__CONSTRUCT_QObject_X(parent : QObject*) : QSaveFile*
@@ -13705,7 +13779,6 @@ module Qt
     fun bg_QSequentialAnimationGroup_metaObject_(_self_ : QSequentialAnimationGroup*) : QMetaObject*
     fun bg_QSequentialAnimationGroup_qt_metacast_const_char_X(_self_ : QSequentialAnimationGroup*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSequentialAnimationGroup_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSequentialAnimationGroup*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSequentialAnimationGroup_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSequentialAnimationGroup_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSequentialAnimationGroup__CONSTRUCT_QObject_X(parent : QObject*) : QSequentialAnimationGroup*
     fun bg_QSequentialAnimationGroup_addPause_int(_self_ : QSequentialAnimationGroup*, msecs : Int32) : QPauseAnimation*
@@ -13742,7 +13815,6 @@ module Qt
     fun bg_QSettings_metaObject_(_self_ : QSettings*) : QMetaObject*
     fun bg_QSettings_qt_metacast_const_char_X(_self_ : QSettings*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSettings_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSettings*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSettings_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSettings_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSettings__CONSTRUCT_const_QString_R(organization : CrystalString) : QSettings*
     fun bg_QSettings__CONSTRUCT_const_QString_R_const_QString_R_QObject_X(organization : CrystalString, application : CrystalString, parent : QObject*) : QSettings*
@@ -13807,7 +13879,6 @@ module Qt
     fun bg_QSharedMemory_metaObject_(_self_ : QSharedMemory*) : QMetaObject*
     fun bg_QSharedMemory_qt_metacast_const_char_X(_self_ : QSharedMemory*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSharedMemory_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSharedMemory*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSharedMemory_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSharedMemory_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSharedMemory__CONSTRUCT_QObject_X(parent : QObject*) : QSharedMemory*
     fun bg_QSharedMemory__CONSTRUCT_const_QString_R_QObject_X(key : CrystalString, parent : QObject*) : QSharedMemory*
@@ -13846,7 +13917,6 @@ module Qt
     fun bg_QSignalMapper_metaObject_(_self_ : QSignalMapper*) : QMetaObject*
     fun bg_QSignalMapper_qt_metacast_const_char_X(_self_ : QSignalMapper*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSignalMapper_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSignalMapper*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSignalMapper_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSignalMapper_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSignalMapper__CONSTRUCT_QObject_X(parent : QObject*) : QSignalMapper*
     fun bg_QSignalMapper_setMapping_QObject_X_int(_self_ : QSignalMapper*, sender : QObject*, id : Int32) : Void
@@ -13888,7 +13958,6 @@ module Qt
     fun bg_QSocketNotifier_metaObject_(_self_ : QSocketNotifier*) : QMetaObject*
     fun bg_QSocketNotifier_qt_metacast_const_char_X(_self_ : QSocketNotifier*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSocketNotifier_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSocketNotifier*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSocketNotifier_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSocketNotifier_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSocketNotifier__CONSTRUCT_qintptr_QSocketNotifier__Type_QObject_X(socket : Int64, unnamed_arg_1 : ::Qt::SocketNotifier::Type, parent : QObject*) : QSocketNotifier*
     fun bg_QSocketNotifier_socket_(_self_ : QSocketNotifier*) : Int64
@@ -13916,7 +13985,6 @@ module Qt
     fun bg_QSortFilterProxyModel_metaObject_(_self_ : QSortFilterProxyModel*) : QMetaObject*
     fun bg_QSortFilterProxyModel_qt_metacast_const_char_X(_self_ : QSortFilterProxyModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSortFilterProxyModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSortFilterProxyModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSortFilterProxyModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSortFilterProxyModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSortFilterProxyModel__CONSTRUCT_QObject_X(parent : QObject*) : QSortFilterProxyModel*
     fun bg_QSortFilterProxyModel_setSourceModel_QAbstractItemModel_X(_self_ : QSortFilterProxyModel*, source_model : QAbstractItemModel*) : Void
@@ -14111,7 +14179,6 @@ module Qt
     fun bg_QStringListModel_metaObject_(_self_ : QStringListModel*) : QMetaObject*
     fun bg_QStringListModel_qt_metacast_const_char_X(_self_ : QStringListModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QStringListModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QStringListModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QStringListModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QStringListModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QStringListModel__CONSTRUCT_QObject_X(parent : QObject*) : QStringListModel*
     fun bg_QStringListModel__CONSTRUCT_const_QStringList_R_QObject_X(strings : ContainerQListQString*, parent : QObject*) : QStringListModel*
@@ -14209,6 +14276,7 @@ module Qt
     fun bg_BgInherit_QStringListModel_JUMPTABLE_BgJumptable_QStringListModel_R(_self_ : QStringListModel*, table : BgJumptable_QStringListModel*) : Void
     fun bg_BgInherit_QStringListModel_SET_META_BindgenQtMetaObject(_self_ : QStringListModel*, meta : Void*) : Void
     fun bg_QSystemSemaphore__CONSTRUCT_const_QString_R_int_QSystemSemaphore__AccessMode(key : CrystalString, initial_value : Int32, mode : ::Qt::SystemSemaphore::AccessMode) : QSystemSemaphore*
+    fun bg_QSystemSemaphore_setKey_const_QString_R(_self_ : QSystemSemaphore*, key : CrystalString) : Void
     fun bg_QSystemSemaphore_setKey_const_QString_R_int_QSystemSemaphore__AccessMode(_self_ : QSystemSemaphore*, key : CrystalString, initial_value : Int32, mode : ::Qt::SystemSemaphore::AccessMode) : Void
     fun bg_QSystemSemaphore_key_(_self_ : QSystemSemaphore*) : CrystalString
     fun bg_QSystemSemaphore_acquire_(_self_ : QSystemSemaphore*) : Bool
@@ -14227,7 +14295,6 @@ module Qt
     fun bg_QTemporaryFile_metaObject_(_self_ : QTemporaryFile*) : QMetaObject*
     fun bg_QTemporaryFile_qt_metacast_const_char_X(_self_ : QTemporaryFile*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTemporaryFile_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTemporaryFile*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTemporaryFile_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTemporaryFile_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTemporaryFile__CONSTRUCT_() : QTemporaryFile*
     fun bg_QTemporaryFile__CONSTRUCT_const_QString_R(template_name : CrystalString) : QTemporaryFile*
@@ -14336,7 +14403,6 @@ module Qt
     fun bg_QTextCodec_name_(_self_ : QTextCodec*) : CrystalString
     fun bg_QTextCodec_aliases_(_self_ : QTextCodec*) : ContainerQListQByteArray*
     fun bg_QTextCodec_mibEnum_(_self_ : QTextCodec*) : Int32
-    fun bg_QTextCodec__CONSTRUCT_() : QTextCodec*
     fun bg_QTextEncoder__CONSTRUCT_const_QTextCodec_X(codec : QTextCodec*) : QTextEncoder*
     fun bg_QTextEncoder__CONSTRUCT_const_QTextCodec_X_QTextCodec__ConversionFlags(codec : QTextCodec*, flags : ::Qt::TextCodec::ConversionFlags) : QTextEncoder*
     fun bg_QTextEncoder_fromUnicode_const_QString_R(_self_ : QTextEncoder*, str : CrystalString) : CrystalString
@@ -14350,7 +14416,6 @@ module Qt
     fun bg_QThread_metaObject_(_self_ : QThread*) : QMetaObject*
     fun bg_QThread_qt_metacast_const_char_X(_self_ : QThread*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QThread_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QThread*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QThread_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QThread_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QThread_currentThreadId_STATIC_() : Void*
     fun bg_QThread_currentThread_STATIC_() : QThread*
@@ -14395,7 +14460,6 @@ module Qt
     fun bg_QThreadPool_metaObject_(_self_ : QThreadPool*) : QMetaObject*
     fun bg_QThreadPool_qt_metacast_const_char_X(_self_ : QThreadPool*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QThreadPool_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QThreadPool*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QThreadPool_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QThreadPool_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QThreadPool__CONSTRUCT_QObject_X(parent : QObject*) : QThreadPool*
     fun bg_QThreadPool_globalInstance_STATIC_() : QThreadPool*
@@ -14434,7 +14498,6 @@ module Qt
     fun bg_QTimeLine_metaObject_(_self_ : QTimeLine*) : QMetaObject*
     fun bg_QTimeLine_qt_metacast_const_char_X(_self_ : QTimeLine*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTimeLine_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTimeLine*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTimeLine_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTimeLine_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTimeLine__CONSTRUCT_int_QObject_X(duration : Int32, parent : QObject*) : QTimeLine*
     fun bg_QTimeLine_state_(_self_ : QTimeLine*) : ::Qt::TimeLine::State
@@ -14489,7 +14552,6 @@ module Qt
     fun bg_QTimer_metaObject_(_self_ : QTimer*) : QMetaObject*
     fun bg_QTimer_qt_metacast_const_char_X(_self_ : QTimer*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTimer_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTimer*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTimer_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTimer_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTimer__CONSTRUCT_QObject_X(parent : QObject*) : QTimer*
     fun bg_QTimer_isActive_(_self_ : QTimer*) : Bool
@@ -14588,10 +14650,8 @@ module Qt
     fun bg_QTranslator_metaObject_(_self_ : QTranslator*) : QMetaObject*
     fun bg_QTranslator_qt_metacast_const_char_X(_self_ : QTranslator*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTranslator_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTranslator*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTranslator_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTranslator_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTranslator__CONSTRUCT_QObject_X(parent : QObject*) : QTranslator*
-    fun bg_QTranslator_translate_const_char_X_const_char_X(_self_ : QTranslator*, context : UInt8*, source_text : UInt8*) : CrystalString
     fun bg_QTranslator_translate_const_char_X_const_char_X_const_char_X_int(_self_ : QTranslator*, context : UInt8*, source_text : UInt8*, disambiguation : UInt8*, n : Int32) : CrystalString
     fun bg_QTranslator_isEmpty_(_self_ : QTranslator*) : Bool
     fun bg_QTranslator_language_(_self_ : QTranslator*) : CrystalString
@@ -14628,7 +14688,6 @@ module Qt
     fun bg_QTransposeProxyModel_metaObject_(_self_ : QTransposeProxyModel*) : QMetaObject*
     fun bg_QTransposeProxyModel_qt_metacast_const_char_X(_self_ : QTransposeProxyModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTransposeProxyModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTransposeProxyModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTransposeProxyModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTransposeProxyModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTransposeProxyModel__CONSTRUCT_QObject_X(parent : QObject*) : QTransposeProxyModel*
     fun bg_QTransposeProxyModel_setSourceModel_QAbstractItemModel_X(_self_ : QTransposeProxyModel*, source_model : QAbstractItemModel*) : Void
@@ -15197,14 +15256,14 @@ module Qt
     fun bg_QInputEvent__CONSTRUCT_QEvent__Type_Qt__KeyboardModifiers(type : ::Qt::Event::Type, modifiers : ::Qt::KeyboardModifiers) : QInputEvent*
     fun bg_QInputEvent_modifiers_(_self_ : QInputEvent*) : ::Qt::KeyboardModifiers
     fun bg_QInputEvent_setModifiers_Qt__KeyboardModifiers(_self_ : QInputEvent*, amodifiers : ::Qt::KeyboardModifiers) : Void
-    fun bg_QInputEvent_timestamp_(_self_ : QInputEvent*) : UInt64
-    fun bg_QInputEvent_setTimestamp_ulong(_self_ : QInputEvent*, atimestamp : UInt64) : Void
+    fun bg_QInputEvent_timestamp_(_self_ : QInputEvent*) : LibC::ULong
+    fun bg_QInputEvent_setTimestamp_ulong(_self_ : QInputEvent*, atimestamp : LibC::ULong) : Void
     fun bg_QInputEvent__COPY_const_QInputEvent_R(unnamed_arg_0 : QInputEvent*) : QInputEvent*
     fun bg_QInputEvent__OPERATOR_assign_const_QInputEvent_R(_self_ : QInputEvent*, unnamed_arg_0 : QInputEvent*) : QInputEvent*
     fun bg_QInputEvent_modState_GETTER_(_self_ : QInputEvent*) : ::Qt::KeyboardModifiers
     fun bg_QInputEvent_modState_SETTER_Qt__KeyboardModifiers(_self_ : QInputEvent*, mod_state : ::Qt::KeyboardModifiers) : Void
-    fun bg_QInputEvent_ts_GETTER_(_self_ : QInputEvent*) : UInt64
-    fun bg_QInputEvent_ts_SETTER_ulong(_self_ : QInputEvent*, ts : UInt64) : Void
+    fun bg_QInputEvent_ts_GETTER_(_self_ : QInputEvent*) : LibC::ULong
+    fun bg_QInputEvent_ts_SETTER_ulong(_self_ : QInputEvent*, ts : LibC::ULong) : Void
     fun bg_QInputEvent_DISCOVER_int_void(_self_ : QInputEvent*, bg_class : Int32*, bg_crystal : Void**) : Void*
     fun bg_QEnterEvent__CONSTRUCT_const_QPointF_R_const_QPointF_R_const_QPointF_R(local_pos : QPointF, window_pos : QPointF, screen_pos : QPointF) : QEnterEvent*
     fun bg_QEnterEvent_pos_(_self_ : QEnterEvent*) : QPoint
@@ -15352,7 +15411,7 @@ module Qt
     fun bg_QTabletEvent_mUnique_SETTER_qint64(_self_ : QTabletEvent*, m_unique : Int64) : Void
     fun bg_QTabletEvent_mExtra_GETTER_(_self_ : QTabletEvent*) : Void*
     fun bg_QTabletEvent_mExtra_SETTER_void_X(_self_ : QTabletEvent*, m_extra : Void*) : Void
-    fun bg_QNativeGestureEvent__CONSTRUCT_Qt__NativeGestureType_const_QTouchDevice_X_const_QPointF_R_const_QPointF_R_const_QPointF_R_qreal_ulong_quint64(type : ::Qt::NativeGestureType, dev : QTouchDevice*, local_pos : QPointF, window_pos : QPointF, screen_pos : QPointF, value : Float64, sequence_id : UInt64, int_argument : UInt64) : QNativeGestureEvent*
+    fun bg_QNativeGestureEvent__CONSTRUCT_Qt__NativeGestureType_const_QTouchDevice_X_const_QPointF_R_const_QPointF_R_const_QPointF_R_qreal_ulong_quint64(type : ::Qt::NativeGestureType, dev : QTouchDevice*, local_pos : QPointF, window_pos : QPointF, screen_pos : QPointF, value : Float64, sequence_id : LibC::ULong, int_argument : UInt64) : QNativeGestureEvent*
     fun bg_QNativeGestureEvent_gestureType_(_self_ : QNativeGestureEvent*) : ::Qt::NativeGestureType
     fun bg_QNativeGestureEvent_value_(_self_ : QNativeGestureEvent*) : Float64
     fun bg_QNativeGestureEvent_pos_(_self_ : QNativeGestureEvent*) : QPoint
@@ -15373,8 +15432,8 @@ module Qt
     fun bg_QNativeGestureEvent_mScreenPos_SETTER_QPointF(_self_ : QNativeGestureEvent*, m_screen_pos : QPointF) : Void
     fun bg_QNativeGestureEvent_mRealValue_GETTER_(_self_ : QNativeGestureEvent*) : Float64
     fun bg_QNativeGestureEvent_mRealValue_SETTER_qreal(_self_ : QNativeGestureEvent*, m_real_value : Float64) : Void
-    fun bg_QNativeGestureEvent_mSequenceId_GETTER_(_self_ : QNativeGestureEvent*) : UInt64
-    fun bg_QNativeGestureEvent_mSequenceId_SETTER_ulong(_self_ : QNativeGestureEvent*, m_sequence_id : UInt64) : Void
+    fun bg_QNativeGestureEvent_mSequenceId_GETTER_(_self_ : QNativeGestureEvent*) : LibC::ULong
+    fun bg_QNativeGestureEvent_mSequenceId_SETTER_ulong(_self_ : QNativeGestureEvent*, m_sequence_id : LibC::ULong) : Void
     fun bg_QNativeGestureEvent_mIntValue_GETTER_(_self_ : QNativeGestureEvent*) : UInt64
     fun bg_QNativeGestureEvent_mIntValue_SETTER_quint64(_self_ : QNativeGestureEvent*, m_int_value : UInt64) : Void
     fun bg_QKeyEvent__CONSTRUCT_QEvent__Type_int_Qt__KeyboardModifiers(type : ::Qt::Event::Type, key : Int32, modifiers : ::Qt::KeyboardModifiers) : QKeyEvent*
@@ -15486,6 +15545,7 @@ module Qt
     fun bg_QContextMenuEvent_reas_SETTER_uint(_self_ : QContextMenuEvent*, reas : UInt32) : Void
     fun bg_QInputMethodEvent__CONSTRUCT_() : QInputMethodEvent*
     fun bg_QInputMethodEvent__CONSTRUCT_const_QString_R_const_QList_QInputMethodEvent__Attribute__R(preedit_text : CrystalString, attributes : ContainerQListQInputMethodEventAttribute*) : QInputMethodEvent*
+    fun bg_QInputMethodEvent_setCommitString_const_QString_R(_self_ : QInputMethodEvent*, commit_string : CrystalString) : Void
     fun bg_QInputMethodEvent_setCommitString_const_QString_R_int_int(_self_ : QInputMethodEvent*, commit_string : CrystalString, replace_from : Int32, replace_length : Int32) : Void
     fun bg_QInputMethodEvent_attributes_(_self_ : QInputMethodEvent*) : ContainerQListQInputMethodEventAttribute*
     fun bg_QInputMethodEvent_preeditString_(_self_ : QInputMethodEvent*) : CrystalString
@@ -15749,6 +15809,7 @@ module Qt
     fun bg_QFont_setKerning_bool(_self_ : QFont*, unnamed_arg_0 : Bool) : Void
     fun bg_QFont_styleHint_(_self_ : QFont*) : ::Qt::Font::StyleHint
     fun bg_QFont_styleStrategy_(_self_ : QFont*) : ::Qt::Font::StyleStrategy
+    fun bg_QFont_setStyleHint_QFont__StyleHint(_self_ : QFont*, unnamed_arg_0 : ::Qt::Font::StyleHint) : Void
     fun bg_QFont_setStyleHint_QFont__StyleHint_QFont__StyleStrategy(_self_ : QFont*, unnamed_arg_0 : ::Qt::Font::StyleHint, unnamed_arg_1 : ::Qt::Font::StyleStrategy) : Void
     fun bg_QFont_setStyleStrategy_QFont__StyleStrategy(_self_ : QFont*, s : ::Qt::Font::StyleStrategy) : Void
     fun bg_QFont_stretch_(_self_ : QFont*) : Int32
@@ -15962,87 +16023,87 @@ module Qt
     fun bg_QPaintDevice_sharedPainter_(_self_ : QPaintDevice*) : QPainter*
     fun bg_QPaintDevice_painters_GETTER_(_self_ : QPaintDevice*) : UInt16
     fun bg_QPaintDevice_painters_SETTER_ushort(_self_ : QPaintDevice*, painters : UInt16) : Void
-    fun bg_QPaintDevice_CAST_Image_(_self_ : QPaintDevice*) : QImage*
-    fun bg_QPaintDevice_CAST_Pixmap_(_self_ : QPaintDevice*) : QPixmap*
-    fun bg_QPaintDevice_CAST_Bitmap_(_self_ : QPaintDevice*) : QBitmap*
-    fun bg_QPaintDevice_CAST_PaintDeviceWindow_(_self_ : QPaintDevice*) : QPaintDeviceWindow*
-    fun bg_QPaintDevice_CAST_PagedPaintDevice_(_self_ : QPaintDevice*) : QPagedPaintDevice*
-    fun bg_QPaintDevice_CAST_PdfWriter_(_self_ : QPaintDevice*) : QPdfWriter*
-    fun bg_QPaintDevice_CAST_Picture_(_self_ : QPaintDevice*) : QPicture*
-    fun bg_QPaintDevice_CAST_RasterWindow_(_self_ : QPaintDevice*) : QRasterWindow*
-    fun bg_QPaintDevice_CAST_Widget_(_self_ : QPaintDevice*) : QWidget*
-    fun bg_QPaintDevice_CAST_AbstractButton_(_self_ : QPaintDevice*) : QAbstractButton*
-    fun bg_QPaintDevice_CAST_AbstractSpinBox_(_self_ : QPaintDevice*) : QAbstractSpinBox*
-    fun bg_QPaintDevice_CAST_AbstractSlider_(_self_ : QPaintDevice*) : QAbstractSlider*
-    fun bg_QPaintDevice_CAST_Slider_(_self_ : QPaintDevice*) : QSlider*
-    fun bg_QPaintDevice_CAST_TabBar_(_self_ : QPaintDevice*) : QTabBar*
-    fun bg_QPaintDevice_CAST_TabWidget_(_self_ : QPaintDevice*) : QTabWidget*
-    fun bg_QPaintDevice_CAST_RubberBand_(_self_ : QPaintDevice*) : QRubberBand*
-    fun bg_QPaintDevice_CAST_Frame_(_self_ : QPaintDevice*) : QFrame*
-    fun bg_QPaintDevice_CAST_AbstractScrollArea_(_self_ : QPaintDevice*) : QAbstractScrollArea*
-    fun bg_QPaintDevice_CAST_AbstractItemView_(_self_ : QPaintDevice*) : QAbstractItemView*
-    fun bg_QPaintDevice_CAST_CalendarWidget_(_self_ : QPaintDevice*) : QCalendarWidget*
-    fun bg_QPaintDevice_CAST_CheckBox_(_self_ : QPaintDevice*) : QCheckBox*
-    fun bg_QPaintDevice_CAST_Dialog_(_self_ : QPaintDevice*) : QDialog*
-    fun bg_QPaintDevice_CAST_ColorDialog_(_self_ : QPaintDevice*) : QColorDialog*
-    fun bg_QPaintDevice_CAST_ColumnView_(_self_ : QPaintDevice*) : QColumnView*
-    fun bg_QPaintDevice_CAST_ComboBox_(_self_ : QPaintDevice*) : QComboBox*
-    fun bg_QPaintDevice_CAST_PushButton_(_self_ : QPaintDevice*) : QPushButton*
-    fun bg_QPaintDevice_CAST_CommandLinkButton_(_self_ : QPaintDevice*) : QCommandLinkButton*
-    fun bg_QPaintDevice_CAST_DateTimeEdit_(_self_ : QPaintDevice*) : QDateTimeEdit*
-    fun bg_QPaintDevice_CAST_TimeEdit_(_self_ : QPaintDevice*) : QTimeEdit*
-    fun bg_QPaintDevice_CAST_DateEdit_(_self_ : QPaintDevice*) : QDateEdit*
-    fun bg_QPaintDevice_CAST_DesktopWidget_(_self_ : QPaintDevice*) : QDesktopWidget*
-    fun bg_QPaintDevice_CAST_Dial_(_self_ : QPaintDevice*) : QDial*
-    fun bg_QPaintDevice_CAST_DialogButtonBox_(_self_ : QPaintDevice*) : QDialogButtonBox*
-    fun bg_QPaintDevice_CAST_DockWidget_(_self_ : QPaintDevice*) : QDockWidget*
-    fun bg_QPaintDevice_CAST_ErrorMessage_(_self_ : QPaintDevice*) : QErrorMessage*
-    fun bg_QPaintDevice_CAST_FileDialog_(_self_ : QPaintDevice*) : QFileDialog*
-    fun bg_QPaintDevice_CAST_FocusFrame_(_self_ : QPaintDevice*) : QFocusFrame*
-    fun bg_QPaintDevice_CAST_FontComboBox_(_self_ : QPaintDevice*) : QFontComboBox*
-    fun bg_QPaintDevice_CAST_FontDialog_(_self_ : QPaintDevice*) : QFontDialog*
-    fun bg_QPaintDevice_CAST_ScrollArea_(_self_ : QPaintDevice*) : QScrollArea*
-    fun bg_QPaintDevice_CAST_GraphicsView_(_self_ : QPaintDevice*) : QGraphicsView*
-    fun bg_QPaintDevice_CAST_GroupBox_(_self_ : QPaintDevice*) : QGroupBox*
-    fun bg_QPaintDevice_CAST_HeaderView_(_self_ : QPaintDevice*) : QHeaderView*
-    fun bg_QPaintDevice_CAST_LineEdit_(_self_ : QPaintDevice*) : QLineEdit*
-    fun bg_QPaintDevice_CAST_InputDialog_(_self_ : QPaintDevice*) : QInputDialog*
-    fun bg_QPaintDevice_CAST_KeySequenceEdit_(_self_ : QPaintDevice*) : QKeySequenceEdit*
-    fun bg_QPaintDevice_CAST_Label_(_self_ : QPaintDevice*) : QLabel*
-    fun bg_QPaintDevice_CAST_LcdNumber_(_self_ : QPaintDevice*) : QLCDNumber*
-    fun bg_QPaintDevice_CAST_ListView_(_self_ : QPaintDevice*) : QListView*
-    fun bg_QPaintDevice_CAST_ListWidget_(_self_ : QPaintDevice*) : QListWidget*
-    fun bg_QPaintDevice_CAST_MainWindow_(_self_ : QPaintDevice*) : QMainWindow*
-    fun bg_QPaintDevice_CAST_MdiArea_(_self_ : QPaintDevice*) : QMdiArea*
-    fun bg_QPaintDevice_CAST_MdiSubWindow_(_self_ : QPaintDevice*) : QMdiSubWindow*
-    fun bg_QPaintDevice_CAST_Menu_(_self_ : QPaintDevice*) : QMenu*
-    fun bg_QPaintDevice_CAST_MenuBar_(_self_ : QPaintDevice*) : QMenuBar*
-    fun bg_QPaintDevice_CAST_MessageBox_(_self_ : QPaintDevice*) : QMessageBox*
-    fun bg_QPaintDevice_CAST_TextEdit_(_self_ : QPaintDevice*) : QTextEdit*
-    fun bg_QPaintDevice_CAST_PlainTextEdit_(_self_ : QPaintDevice*) : QPlainTextEdit*
-    fun bg_QPaintDevice_CAST_ProgressBar_(_self_ : QPaintDevice*) : QProgressBar*
-    fun bg_QPaintDevice_CAST_ProgressDialog_(_self_ : QPaintDevice*) : QProgressDialog*
-    fun bg_QPaintDevice_CAST_RadioButton_(_self_ : QPaintDevice*) : QRadioButton*
-    fun bg_QPaintDevice_CAST_ScrollBar_(_self_ : QPaintDevice*) : QScrollBar*
-    fun bg_QPaintDevice_CAST_SizeGrip_(_self_ : QPaintDevice*) : QSizeGrip*
-    fun bg_QPaintDevice_CAST_SpinBox_(_self_ : QPaintDevice*) : QSpinBox*
-    fun bg_QPaintDevice_CAST_DoubleSpinBox_(_self_ : QPaintDevice*) : QDoubleSpinBox*
-    fun bg_QPaintDevice_CAST_SplashScreen_(_self_ : QPaintDevice*) : QSplashScreen*
-    fun bg_QPaintDevice_CAST_Splitter_(_self_ : QPaintDevice*) : QSplitter*
-    fun bg_QPaintDevice_CAST_SplitterHandle_(_self_ : QPaintDevice*) : QSplitterHandle*
-    fun bg_QPaintDevice_CAST_StackedWidget_(_self_ : QPaintDevice*) : QStackedWidget*
-    fun bg_QPaintDevice_CAST_StatusBar_(_self_ : QPaintDevice*) : QStatusBar*
-    fun bg_QPaintDevice_CAST_TableView_(_self_ : QPaintDevice*) : QTableView*
-    fun bg_QPaintDevice_CAST_TableWidget_(_self_ : QPaintDevice*) : QTableWidget*
-    fun bg_QPaintDevice_CAST_TextBrowser_(_self_ : QPaintDevice*) : QTextBrowser*
-    fun bg_QPaintDevice_CAST_ToolBar_(_self_ : QPaintDevice*) : QToolBar*
-    fun bg_QPaintDevice_CAST_ToolBox_(_self_ : QPaintDevice*) : QToolBox*
-    fun bg_QPaintDevice_CAST_ToolButton_(_self_ : QPaintDevice*) : QToolButton*
-    fun bg_QPaintDevice_CAST_TreeView_(_self_ : QPaintDevice*) : QTreeView*
-    fun bg_QPaintDevice_CAST_TreeWidget_(_self_ : QPaintDevice*) : QTreeWidget*
-    fun bg_QPaintDevice_CAST_UndoView_(_self_ : QPaintDevice*) : QUndoView*
-    fun bg_QPaintDevice_CAST_Wizard_(_self_ : QPaintDevice*) : QWizard*
-    fun bg_QPaintDevice_CAST_WizardPage_(_self_ : QPaintDevice*) : QWizardPage*
+    fun bg_QPaintDevice_CAST_QImage_(_self_ : QPaintDevice*) : QImage*
+    fun bg_QPaintDevice_CAST_QPixmap_(_self_ : QPaintDevice*) : QPixmap*
+    fun bg_QPaintDevice_CAST_QBitmap_(_self_ : QPaintDevice*) : QBitmap*
+    fun bg_QPaintDevice_CAST_QPaintDeviceWindow_(_self_ : QPaintDevice*) : QPaintDeviceWindow*
+    fun bg_QPaintDevice_CAST_QPagedPaintDevice_(_self_ : QPaintDevice*) : QPagedPaintDevice*
+    fun bg_QPaintDevice_CAST_QPdfWriter_(_self_ : QPaintDevice*) : QPdfWriter*
+    fun bg_QPaintDevice_CAST_QPicture_(_self_ : QPaintDevice*) : QPicture*
+    fun bg_QPaintDevice_CAST_QRasterWindow_(_self_ : QPaintDevice*) : QRasterWindow*
+    fun bg_QPaintDevice_CAST_QWidget_(_self_ : QPaintDevice*) : QWidget*
+    fun bg_QPaintDevice_CAST_QAbstractButton_(_self_ : QPaintDevice*) : QAbstractButton*
+    fun bg_QPaintDevice_CAST_QAbstractSpinBox_(_self_ : QPaintDevice*) : QAbstractSpinBox*
+    fun bg_QPaintDevice_CAST_QAbstractSlider_(_self_ : QPaintDevice*) : QAbstractSlider*
+    fun bg_QPaintDevice_CAST_QSlider_(_self_ : QPaintDevice*) : QSlider*
+    fun bg_QPaintDevice_CAST_QTabBar_(_self_ : QPaintDevice*) : QTabBar*
+    fun bg_QPaintDevice_CAST_QTabWidget_(_self_ : QPaintDevice*) : QTabWidget*
+    fun bg_QPaintDevice_CAST_QRubberBand_(_self_ : QPaintDevice*) : QRubberBand*
+    fun bg_QPaintDevice_CAST_QFrame_(_self_ : QPaintDevice*) : QFrame*
+    fun bg_QPaintDevice_CAST_QAbstractScrollArea_(_self_ : QPaintDevice*) : QAbstractScrollArea*
+    fun bg_QPaintDevice_CAST_QAbstractItemView_(_self_ : QPaintDevice*) : QAbstractItemView*
+    fun bg_QPaintDevice_CAST_QCalendarWidget_(_self_ : QPaintDevice*) : QCalendarWidget*
+    fun bg_QPaintDevice_CAST_QCheckBox_(_self_ : QPaintDevice*) : QCheckBox*
+    fun bg_QPaintDevice_CAST_QDialog_(_self_ : QPaintDevice*) : QDialog*
+    fun bg_QPaintDevice_CAST_QColorDialog_(_self_ : QPaintDevice*) : QColorDialog*
+    fun bg_QPaintDevice_CAST_QColumnView_(_self_ : QPaintDevice*) : QColumnView*
+    fun bg_QPaintDevice_CAST_QComboBox_(_self_ : QPaintDevice*) : QComboBox*
+    fun bg_QPaintDevice_CAST_QPushButton_(_self_ : QPaintDevice*) : QPushButton*
+    fun bg_QPaintDevice_CAST_QCommandLinkButton_(_self_ : QPaintDevice*) : QCommandLinkButton*
+    fun bg_QPaintDevice_CAST_QDateTimeEdit_(_self_ : QPaintDevice*) : QDateTimeEdit*
+    fun bg_QPaintDevice_CAST_QTimeEdit_(_self_ : QPaintDevice*) : QTimeEdit*
+    fun bg_QPaintDevice_CAST_QDateEdit_(_self_ : QPaintDevice*) : QDateEdit*
+    fun bg_QPaintDevice_CAST_QDesktopWidget_(_self_ : QPaintDevice*) : QDesktopWidget*
+    fun bg_QPaintDevice_CAST_QDial_(_self_ : QPaintDevice*) : QDial*
+    fun bg_QPaintDevice_CAST_QDialogButtonBox_(_self_ : QPaintDevice*) : QDialogButtonBox*
+    fun bg_QPaintDevice_CAST_QDockWidget_(_self_ : QPaintDevice*) : QDockWidget*
+    fun bg_QPaintDevice_CAST_QErrorMessage_(_self_ : QPaintDevice*) : QErrorMessage*
+    fun bg_QPaintDevice_CAST_QFileDialog_(_self_ : QPaintDevice*) : QFileDialog*
+    fun bg_QPaintDevice_CAST_QFocusFrame_(_self_ : QPaintDevice*) : QFocusFrame*
+    fun bg_QPaintDevice_CAST_QFontComboBox_(_self_ : QPaintDevice*) : QFontComboBox*
+    fun bg_QPaintDevice_CAST_QFontDialog_(_self_ : QPaintDevice*) : QFontDialog*
+    fun bg_QPaintDevice_CAST_QScrollArea_(_self_ : QPaintDevice*) : QScrollArea*
+    fun bg_QPaintDevice_CAST_QGraphicsView_(_self_ : QPaintDevice*) : QGraphicsView*
+    fun bg_QPaintDevice_CAST_QGroupBox_(_self_ : QPaintDevice*) : QGroupBox*
+    fun bg_QPaintDevice_CAST_QHeaderView_(_self_ : QPaintDevice*) : QHeaderView*
+    fun bg_QPaintDevice_CAST_QLineEdit_(_self_ : QPaintDevice*) : QLineEdit*
+    fun bg_QPaintDevice_CAST_QInputDialog_(_self_ : QPaintDevice*) : QInputDialog*
+    fun bg_QPaintDevice_CAST_QKeySequenceEdit_(_self_ : QPaintDevice*) : QKeySequenceEdit*
+    fun bg_QPaintDevice_CAST_QLabel_(_self_ : QPaintDevice*) : QLabel*
+    fun bg_QPaintDevice_CAST_QLCDNumber_(_self_ : QPaintDevice*) : QLCDNumber*
+    fun bg_QPaintDevice_CAST_QListView_(_self_ : QPaintDevice*) : QListView*
+    fun bg_QPaintDevice_CAST_QListWidget_(_self_ : QPaintDevice*) : QListWidget*
+    fun bg_QPaintDevice_CAST_QMainWindow_(_self_ : QPaintDevice*) : QMainWindow*
+    fun bg_QPaintDevice_CAST_QMdiArea_(_self_ : QPaintDevice*) : QMdiArea*
+    fun bg_QPaintDevice_CAST_QMdiSubWindow_(_self_ : QPaintDevice*) : QMdiSubWindow*
+    fun bg_QPaintDevice_CAST_QMenu_(_self_ : QPaintDevice*) : QMenu*
+    fun bg_QPaintDevice_CAST_QMenuBar_(_self_ : QPaintDevice*) : QMenuBar*
+    fun bg_QPaintDevice_CAST_QMessageBox_(_self_ : QPaintDevice*) : QMessageBox*
+    fun bg_QPaintDevice_CAST_QTextEdit_(_self_ : QPaintDevice*) : QTextEdit*
+    fun bg_QPaintDevice_CAST_QPlainTextEdit_(_self_ : QPaintDevice*) : QPlainTextEdit*
+    fun bg_QPaintDevice_CAST_QProgressBar_(_self_ : QPaintDevice*) : QProgressBar*
+    fun bg_QPaintDevice_CAST_QProgressDialog_(_self_ : QPaintDevice*) : QProgressDialog*
+    fun bg_QPaintDevice_CAST_QRadioButton_(_self_ : QPaintDevice*) : QRadioButton*
+    fun bg_QPaintDevice_CAST_QScrollBar_(_self_ : QPaintDevice*) : QScrollBar*
+    fun bg_QPaintDevice_CAST_QSizeGrip_(_self_ : QPaintDevice*) : QSizeGrip*
+    fun bg_QPaintDevice_CAST_QSpinBox_(_self_ : QPaintDevice*) : QSpinBox*
+    fun bg_QPaintDevice_CAST_QDoubleSpinBox_(_self_ : QPaintDevice*) : QDoubleSpinBox*
+    fun bg_QPaintDevice_CAST_QSplashScreen_(_self_ : QPaintDevice*) : QSplashScreen*
+    fun bg_QPaintDevice_CAST_QSplitter_(_self_ : QPaintDevice*) : QSplitter*
+    fun bg_QPaintDevice_CAST_QSplitterHandle_(_self_ : QPaintDevice*) : QSplitterHandle*
+    fun bg_QPaintDevice_CAST_QStackedWidget_(_self_ : QPaintDevice*) : QStackedWidget*
+    fun bg_QPaintDevice_CAST_QStatusBar_(_self_ : QPaintDevice*) : QStatusBar*
+    fun bg_QPaintDevice_CAST_QTableView_(_self_ : QPaintDevice*) : QTableView*
+    fun bg_QPaintDevice_CAST_QTableWidget_(_self_ : QPaintDevice*) : QTableWidget*
+    fun bg_QPaintDevice_CAST_QTextBrowser_(_self_ : QPaintDevice*) : QTextBrowser*
+    fun bg_QPaintDevice_CAST_QToolBar_(_self_ : QPaintDevice*) : QToolBar*
+    fun bg_QPaintDevice_CAST_QToolBox_(_self_ : QPaintDevice*) : QToolBox*
+    fun bg_QPaintDevice_CAST_QToolButton_(_self_ : QPaintDevice*) : QToolButton*
+    fun bg_QPaintDevice_CAST_QTreeView_(_self_ : QPaintDevice*) : QTreeView*
+    fun bg_QPaintDevice_CAST_QTreeWidget_(_self_ : QPaintDevice*) : QTreeWidget*
+    fun bg_QPaintDevice_CAST_QUndoView_(_self_ : QPaintDevice*) : QUndoView*
+    fun bg_QPaintDevice_CAST_QWizard_(_self_ : QPaintDevice*) : QWizard*
+    fun bg_QPaintDevice_CAST_QWizardPage_(_self_ : QPaintDevice*) : QWizardPage*
     fun bg_QPaintDevice_DISCOVER_int_void(_self_ : QPaintDevice*, bg_class : Int32*, bg_crystal : Void**) : Void*
     fun bg_BgInherit_QPaintDevice_JUMPTABLE_BgJumptable_QPaintDevice_R(_self_ : QPaintDevice*, table : BgJumptable_QPaintDevice*) : Void
     fun bg_QPaintDevice_devType_SUPER_(_self_ : QPaintDevice*) : Int32
@@ -16080,7 +16141,6 @@ module Qt
     fun bg_QImage__CONSTRUCT_const_QSize_R_QImage__Format(size : QSize, format : ::Qt::Image::Format) : QImage*
     fun bg_QImage__CONSTRUCT_int_int_QImage__Format(width : Int32, height : Int32, format : ::Qt::Image::Format) : QImage*
     fun bg_QImage__CONSTRUCT_const_char_Xconst_X(xpm : UInt8**) : QImage*
-    fun bg_QImage__CONSTRUCT_const_QString_R(file_name : CrystalString) : QImage*
     fun bg_QImage__CONSTRUCT_const_QString_R_const_char_X(file_name : CrystalString, format : UInt8*) : QImage*
     fun bg_QImage__COPY_const_QImage_R(unnamed_arg_0 : QImage*) : QImage*
     fun bg_QImage__OPERATOR_assign_const_QImage_R(_self_ : QImage*, unnamed_arg_0 : QImage*) : QImage*
@@ -16161,19 +16221,12 @@ module Qt
     fun bg_QImage_setColorSpace_const_QColorSpace_R(_self_ : QImage*, unnamed_arg_0 : QColorSpace*) : Void
     fun bg_QImage_applyColorTransform_const_QColorTransform_R(_self_ : QImage*, transform : QColorTransform*) : Void
     fun bg_QImage_load_QIODevice_X_const_char_X(_self_ : QImage*, device : QIODevice*, format : UInt8*) : Bool
-    fun bg_QImage_load_const_QString_R(_self_ : QImage*, file_name : CrystalString) : Bool
     fun bg_QImage_load_const_QString_R_const_char_X(_self_ : QImage*, file_name : CrystalString, format : UInt8*) : Bool
-    fun bg_QImage_loadFromData_const_uchar_X_int(_self_ : QImage*, buf : UInt8*, len : Int32) : Bool
     fun bg_QImage_loadFromData_const_uchar_X_int_const_char_X(_self_ : QImage*, buf : UInt8*, len : Int32, format : UInt8*) : Bool
-    fun bg_QImage_loadFromData_const_QByteArray_R(_self_ : QImage*, data : CrystalString) : Bool
     fun bg_QImage_loadFromData_const_QByteArray_R_const_char_X(_self_ : QImage*, data : CrystalString, aformat : UInt8*) : Bool
-    fun bg_QImage_save_const_QString_R(_self_ : QImage*, file_name : CrystalString) : Bool
     fun bg_QImage_save_const_QString_R_const_char_X_int(_self_ : QImage*, file_name : CrystalString, format : UInt8*, quality : Int32) : Bool
-    fun bg_QImage_save_QIODevice_X(_self_ : QImage*, device : QIODevice*) : Bool
     fun bg_QImage_save_QIODevice_X_const_char_X_int(_self_ : QImage*, device : QIODevice*, format : UInt8*, quality : Int32) : Bool
-    fun bg_QImage_fromData_STATIC_const_uchar_X_int(data : UInt8*, size : Int32) : QImage*
     fun bg_QImage_fromData_STATIC_const_uchar_X_int_const_char_X(data : UInt8*, size : Int32, format : UInt8*) : QImage*
-    fun bg_QImage_fromData_STATIC_const_QByteArray_R(data : CrystalString) : QImage*
     fun bg_QImage_fromData_STATIC_const_QByteArray_R_const_char_X(data : CrystalString, format : UInt8*) : QImage*
     fun bg_QImage_cacheKey_(_self_ : QImage*) : Int64
     fun bg_QImage_paintEngine_(_self_ : QImage*) : QPaintEngine*
@@ -16205,7 +16258,6 @@ module Qt
     fun bg_QPixmap__CONSTRUCT_QPlatformPixmap_X(data : QPlatformPixmap*) : QPixmap*
     fun bg_QPixmap__CONSTRUCT_int_int(w : Int32, h : Int32) : QPixmap*
     fun bg_QPixmap__CONSTRUCT_const_QSize_R(unnamed_arg_0 : QSize) : QPixmap*
-    fun bg_QPixmap__CONSTRUCT_const_QString_R(file_name : CrystalString) : QPixmap*
     fun bg_QPixmap__CONSTRUCT_const_QString_R_const_char_X(file_name : CrystalString, format : UInt8*) : QPixmap*
     fun bg_QPixmap__CONSTRUCT_const_QString_R_const_char_X_Qt__ImageConversionFlags(file_name : CrystalString, format : UInt8*, flags : ::Qt::ImageConversionFlags) : QPixmap*
     fun bg_QPixmap__CONSTRUCT_const_char_Xconst_X(xpm : UInt8**) : QPixmap*
@@ -16242,18 +16294,13 @@ module Qt
     fun bg_QPixmap_fromImage_STATIC_const_QImage_R_Qt__ImageConversionFlags(image : QImage*, flags : ::Qt::ImageConversionFlags) : QPixmap*
     fun bg_QPixmap_fromImageReader_STATIC_QImageReader_X(image_reader : QImageReader*) : QPixmap*
     fun bg_QPixmap_fromImageReader_STATIC_QImageReader_X_Qt__ImageConversionFlags(image_reader : QImageReader*, flags : ::Qt::ImageConversionFlags) : QPixmap*
-    fun bg_QPixmap_load_const_QString_R(_self_ : QPixmap*, file_name : CrystalString) : Bool
     fun bg_QPixmap_load_const_QString_R_const_char_X(_self_ : QPixmap*, file_name : CrystalString, format : UInt8*) : Bool
     fun bg_QPixmap_load_const_QString_R_const_char_X_Qt__ImageConversionFlags(_self_ : QPixmap*, file_name : CrystalString, format : UInt8*, flags : ::Qt::ImageConversionFlags) : Bool
-    fun bg_QPixmap_loadFromData_const_uchar_X_uint(_self_ : QPixmap*, buf : UInt8*, len : UInt32) : Bool
     fun bg_QPixmap_loadFromData_const_uchar_X_uint_const_char_X(_self_ : QPixmap*, buf : UInt8*, len : UInt32, format : UInt8*) : Bool
     fun bg_QPixmap_loadFromData_const_uchar_X_uint_const_char_X_Qt__ImageConversionFlags(_self_ : QPixmap*, buf : UInt8*, len : UInt32, format : UInt8*, flags : ::Qt::ImageConversionFlags) : Bool
-    fun bg_QPixmap_loadFromData_const_QByteArray_R(_self_ : QPixmap*, data : CrystalString) : Bool
     fun bg_QPixmap_loadFromData_const_QByteArray_R_const_char_X(_self_ : QPixmap*, data : CrystalString, format : UInt8*) : Bool
     fun bg_QPixmap_loadFromData_const_QByteArray_R_const_char_X_Qt__ImageConversionFlags(_self_ : QPixmap*, data : CrystalString, format : UInt8*, flags : ::Qt::ImageConversionFlags) : Bool
-    fun bg_QPixmap_save_const_QString_R(_self_ : QPixmap*, file_name : CrystalString) : Bool
     fun bg_QPixmap_save_const_QString_R_const_char_X_int(_self_ : QPixmap*, file_name : CrystalString, format : UInt8*, quality : Int32) : Bool
-    fun bg_QPixmap_save_QIODevice_X(_self_ : QPixmap*, device : QIODevice*) : Bool
     fun bg_QPixmap_save_QIODevice_X_const_char_X_int(_self_ : QPixmap*, device : QIODevice*, format : UInt8*, quality : Int32) : Bool
     fun bg_QPixmap_convertFromImage_const_QImage_R(_self_ : QPixmap*, img : QImage*) : Bool
     fun bg_QPixmap_convertFromImage_const_QImage_R_Qt__ImageConversionFlags(_self_ : QPixmap*, img : QImage*, flags : ::Qt::ImageConversionFlags) : Bool
@@ -16369,8 +16416,8 @@ module Qt
     fun bg_QPen_swap_QPen_R(_self_ : QPen*, other : QPen*) : Void
     fun bg_QPen_style_(_self_ : QPen*) : ::Qt::PenStyle
     fun bg_QPen_setStyle_Qt__PenStyle(_self_ : QPen*, unnamed_arg_0 : ::Qt::PenStyle) : Void
-    fun bg_QPen_dashPattern_(_self_ : QPen*) : ContainerQVectorQreal*
-    fun bg_QPen_setDashPattern_const_QVector_qreal__R(_self_ : QPen*, pattern : ContainerQVectorQreal*) : Void
+    fun bg_QPen_dashPattern_(_self_ : QPen*) : ContainerQVectorDouble*
+    fun bg_QPen_setDashPattern_const_QVector_qreal__R(_self_ : QPen*, pattern : ContainerQVectorDouble*) : Void
     fun bg_QPen_dashOffset_(_self_ : QPen*) : Float64
     fun bg_QPen_setDashOffset_qreal(_self_ : QPen*, doffset : Float64) : Void
     fun bg_QPen_miterLimit_(_self_ : QPen*) : Float64
@@ -16408,8 +16455,8 @@ module Qt
     fun bg_QTextOption_flags_(_self_ : QTextOption*) : ::Qt::TextOption::Flags
     fun bg_QTextOption_setTabStopDistance_qreal(_self_ : QTextOption*, tab_stop_distance : Float64) : Void
     fun bg_QTextOption_tabStopDistance_(_self_ : QTextOption*) : Float64
-    fun bg_QTextOption_setTabArray_const_QList_qreal__R(_self_ : QTextOption*, tab_stops : ContainerQListQreal*) : Void
-    fun bg_QTextOption_tabArray_(_self_ : QTextOption*) : ContainerQListQreal*
+    fun bg_QTextOption_setTabArray_const_QList_qreal__R(_self_ : QTextOption*, tab_stops : ContainerQListDouble*) : Void
+    fun bg_QTextOption_tabArray_(_self_ : QTextOption*) : ContainerQListDouble*
     fun bg_QTextOption_setTabs_const_QList_QTextOption__Tab__R(_self_ : QTextOption*, tab_stops : ContainerQListQTextOptionTab*) : Void
     fun bg_QTextOption_tabs_(_self_ : QTextOption*) : ContainerQListQTextOptionTab*
     fun bg_QTextOption_setUseDesignMetrics_bool(_self_ : QTextOption*, b : Bool) : Void
@@ -16528,6 +16575,7 @@ module Qt
     fun bg_QTextCharFormat_fontFixedPitch_(_self_ : QTextCharFormat*) : Bool
     fun bg_QTextCharFormat_setFontStretch_int(_self_ : QTextCharFormat*, factor : Int32) : Void
     fun bg_QTextCharFormat_fontStretch_(_self_ : QTextCharFormat*) : Int32
+    fun bg_QTextCharFormat_setFontStyleHint_QFont__StyleHint(_self_ : QTextCharFormat*, hint : ::Qt::Font::StyleHint) : Void
     fun bg_QTextCharFormat_setFontStyleHint_QFont__StyleHint_QFont__StyleStrategy(_self_ : QTextCharFormat*, hint : ::Qt::Font::StyleHint, strategy : ::Qt::Font::StyleStrategy) : Void
     fun bg_QTextCharFormat_setFontStyleStrategy_QFont__StyleStrategy(_self_ : QTextCharFormat*, strategy : ::Qt::Font::StyleStrategy) : Void
     fun bg_QTextCharFormat_fontStyleHint_(_self_ : QTextCharFormat*) : ::Qt::Font::StyleHint
@@ -16804,6 +16852,7 @@ module Qt
     fun bg_QGlyphRun_strikeOut_(_self_ : QGlyphRun*) : Bool
     fun bg_QGlyphRun_setRightToLeft_bool(_self_ : QGlyphRun*, on : Bool) : Void
     fun bg_QGlyphRun_isRightToLeft_(_self_ : QGlyphRun*) : Bool
+    fun bg_QGlyphRun_setFlag_QGlyphRun__GlyphRunFlag(_self_ : QGlyphRun*, flag : ::Qt::GlyphRun::GlyphRunFlag) : Void
     fun bg_QGlyphRun_setFlag_QGlyphRun__GlyphRunFlag_bool(_self_ : QGlyphRun*, flag : ::Qt::GlyphRun::GlyphRunFlag, enabled : Bool) : Void
     fun bg_QGlyphRun_setFlags_QGlyphRun__GlyphRunFlags(_self_ : QGlyphRun*, flags : ::Qt::GlyphRun::GlyphRunFlags) : Void
     fun bg_QGlyphRun_flags_(_self_ : QGlyphRun*) : ::Qt::GlyphRun::GlyphRunFlags
@@ -16819,6 +16868,7 @@ module Qt
     fun bg_QTextCursor__OPERATOR_assign_const_QTextCursor_R(_self_ : QTextCursor*, other : QTextCursor*) : QTextCursor*
     fun bg_QTextCursor_swap_QTextCursor_R(_self_ : QTextCursor*, other : QTextCursor*) : Void
     fun bg_QTextCursor_isNull_(_self_ : QTextCursor*) : Bool
+    fun bg_QTextCursor_setPosition_int(_self_ : QTextCursor*, pos : Int32) : Void
     fun bg_QTextCursor_setPosition_int_QTextCursor__MoveMode(_self_ : QTextCursor*, pos : Int32, mode : ::Qt::TextCursor::MoveMode) : Void
     fun bg_QTextCursor_position_(_self_ : QTextCursor*) : Int32
     fun bg_QTextCursor_positionInBlock_(_self_ : QTextCursor*) : Int32
@@ -16994,7 +17044,6 @@ module Qt
     fun bg_QTextDocument_metaObject_(_self_ : QTextDocument*) : QMetaObject*
     fun bg_QTextDocument_qt_metacast_const_char_X(_self_ : QTextDocument*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTextDocument_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTextDocument*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTextDocument_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTextDocument_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTextDocument__CONSTRUCT_QObject_X(parent : QObject*) : QTextDocument*
     fun bg_QTextDocument__CONSTRUCT_const_QString_R_QObject_X(text : CrystalString, parent : QObject*) : QTextDocument*
@@ -17182,7 +17231,6 @@ module Qt
     fun bg_QAbstractTextDocumentLayout_metaObject_(_self_ : QAbstractTextDocumentLayout*) : QMetaObject*
     fun bg_QAbstractTextDocumentLayout_qt_metacast_const_char_X(_self_ : QAbstractTextDocumentLayout*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractTextDocumentLayout_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractTextDocumentLayout*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractTextDocumentLayout_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractTextDocumentLayout_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractTextDocumentLayout__CONSTRUCT_QTextDocument_X(doc : QTextDocument*) : QAbstractTextDocumentLayout*
     fun bg_QAbstractTextDocumentLayout_draw_QPainter_X_const_QAbstractTextDocumentLayout__PaintContext_R(_self_ : QAbstractTextDocumentLayout*, painter : QPainter*, context : QAbstractTextDocumentLayout_PaintContext*) : Void
@@ -17292,6 +17340,7 @@ module Qt
     fun bg_QSurfaceFormat_stereo_(_self_ : QSurfaceFormat*) : Bool
     fun bg_QSurfaceFormat_setStereo_bool(_self_ : QSurfaceFormat*, enable : Bool) : Void
     fun bg_QSurfaceFormat_setOptions_QSurfaceFormat__FormatOptions(_self_ : QSurfaceFormat*, options : ::Qt::SurfaceFormat::FormatOptions) : Void
+    fun bg_QSurfaceFormat_setOption_QSurfaceFormat__FormatOption(_self_ : QSurfaceFormat*, option : ::Qt::SurfaceFormat::FormatOption) : Void
     fun bg_QSurfaceFormat_setOption_QSurfaceFormat__FormatOption_bool(_self_ : QSurfaceFormat*, option : ::Qt::SurfaceFormat::FormatOption, on : Bool) : Void
     fun bg_QSurfaceFormat_testOption_QSurfaceFormat__FormatOption(_self_ : QSurfaceFormat*, option : ::Qt::SurfaceFormat::FormatOption) : Bool
     fun bg_QSurfaceFormat_options_(_self_ : QSurfaceFormat*) : ::Qt::SurfaceFormat::FormatOptions
@@ -17317,10 +17366,10 @@ module Qt
     fun bg_QSurface_m_type_SETTER_QSurface__SurfaceClass(_self_ : QSurface*, m_type : ::Qt::Surface::SurfaceClass) : Void
     fun bg_QSurface_m_reserved_GETTER_(_self_ : QSurface*) : QSurfacePrivate*
     fun bg_QSurface_m_reserved_SETTER_QSurfacePrivate_X(_self_ : QSurface*, m_reserved : QSurfacePrivate*) : Void
-    fun bg_QSurface_CAST_Window_(_self_ : QSurface*) : QWindow*
-    fun bg_QSurface_CAST_OffscreenSurface_(_self_ : QSurface*) : QOffscreenSurface*
-    fun bg_QSurface_CAST_PaintDeviceWindow_(_self_ : QSurface*) : QPaintDeviceWindow*
-    fun bg_QSurface_CAST_RasterWindow_(_self_ : QSurface*) : QRasterWindow*
+    fun bg_QSurface_CAST_QWindow_(_self_ : QSurface*) : QWindow*
+    fun bg_QSurface_CAST_QOffscreenSurface_(_self_ : QSurface*) : QOffscreenSurface*
+    fun bg_QSurface_CAST_QPaintDeviceWindow_(_self_ : QSurface*) : QPaintDeviceWindow*
+    fun bg_QSurface_CAST_QRasterWindow_(_self_ : QSurface*) : QRasterWindow*
     fun bg_BgInherit_QSurface_JUMPTABLE_BgJumptable_QSurface_R(_self_ : QSurface*, table : BgJumptable_QSurface*) : Void
     fun bg_QIcon__CONSTRUCT_() : QIcon*
     fun bg_QIcon__CONSTRUCT_const_QPixmap_R(pixmap : QPixmap*) : QIcon*
@@ -17387,7 +17436,6 @@ module Qt
     fun bg_QWindow_metaObject_(_self_ : QWindow*) : QMetaObject*
     fun bg_QWindow_qt_metacast_const_char_X(_self_ : QWindow*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QWindow_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QWindow*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QWindow_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QWindow_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QWindow__CONSTRUCT_QScreen_X(screen : QScreen*) : QWindow*
     fun bg_QWindow__CONSTRUCT_QWindow_X(parent : QWindow*) : QWindow*
@@ -17410,6 +17458,7 @@ module Qt
     fun bg_QWindow_requestedFormat_(_self_ : QWindow*) : QSurfaceFormat*
     fun bg_QWindow_setFlags_Qt__WindowFlags(_self_ : QWindow*, flags : ::Qt::WindowFlags) : Void
     fun bg_QWindow_flags_(_self_ : QWindow*) : ::Qt::WindowFlags
+    fun bg_QWindow_setFlag_Qt__WindowType(_self_ : QWindow*, unnamed_arg_0 : ::Qt::WindowType) : Void
     fun bg_QWindow_setFlag_Qt__WindowType_bool(_self_ : QWindow*, unnamed_arg_0 : ::Qt::WindowType, on : Bool) : Void
     fun bg_QWindow_type_(_self_ : QWindow*) : ::Qt::WindowType
     fun bg_QWindow_title_(_self_ : QWindow*) : CrystalString
@@ -17539,7 +17588,7 @@ module Qt
     fun bg_QWindow_nativeEvent_const_QByteArray_R_void_X_long_X(_self_ : QWindow*, event_type : CrystalString, message : Void*, result : LibC::Long*) : Bool
     fun bg_QWindow__CONSTRUCT_QWindowPrivate_R_QWindow_X(dd : QWindowPrivate*, parent : QWindow*) : QWindow*
     fun bg_QWindow_staticMetaObject_STATIC_GETTER_() : QMetaObject*
-    fun bg_QWindow_AS_Surface_(_self_ : QWindow*) : QSurface*
+    fun bg_QWindow_AS_QSurface_(_self_ : QWindow*) : QSurface*
     fun bg_QObject_eventFilter_QObject_X_QEvent_X(_self_ : QWindow*, watched : QObject*, event : QEvent*) : Bool
     fun bg_QObject_timerEvent_QTimerEvent_X(_self_ : QWindow*, event : QTimerEvent*) : Void
     fun bg_QObject_childEvent_QChildEvent_X(_self_ : QWindow*, event : QChildEvent*) : Void
@@ -17617,7 +17666,6 @@ module Qt
     fun bg_QBitmap__CONSTRUCT_const_QPixmap_R(unnamed_arg_0 : QPixmap*) : QBitmap*
     fun bg_QBitmap__CONSTRUCT_int_int(w : Int32, h : Int32) : QBitmap*
     fun bg_QBitmap__CONSTRUCT_const_QSize_R(unnamed_arg_0 : QSize) : QBitmap*
-    fun bg_QBitmap__CONSTRUCT_const_QString_R(file_name : CrystalString) : QBitmap*
     fun bg_QBitmap__CONSTRUCT_const_QString_R_const_char_X(file_name : CrystalString, format : UInt8*) : QBitmap*
     fun bg_QBitmap__COPY_const_QBitmap_R(other : QBitmap*) : QBitmap*
     fun bg_QBitmap__OPERATOR_assign_const_QBitmap_R(_self_ : QBitmap*, other : QBitmap*) : QBitmap*
@@ -17643,7 +17691,6 @@ module Qt
     fun bg_QClipboard_metaObject_(_self_ : QClipboard*) : QMetaObject*
     fun bg_QClipboard_qt_metacast_const_char_X(_self_ : QClipboard*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QClipboard_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QClipboard*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QClipboard_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QClipboard_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QClipboard_clear_QClipboard__Mode(_self_ : QClipboard*, mode : ::Qt::Clipboard::Mode) : Void
     fun bg_QClipboard_supportsSelection_(_self_ : QClipboard*) : Bool
@@ -17653,12 +17700,16 @@ module Qt
     fun bg_QClipboard_ownsFindBuffer_(_self_ : QClipboard*) : Bool
     fun bg_QClipboard_text_QClipboard__Mode(_self_ : QClipboard*, mode : ::Qt::Clipboard::Mode) : CrystalString
     fun bg_QClipboard_text_QString_R_QClipboard__Mode(_self_ : QClipboard*, subtype : CrystalString*, mode : ::Qt::Clipboard::Mode) : CrystalString
+    fun bg_QClipboard_setText_const_QString_R(_self_ : QClipboard*, unnamed_arg_0 : CrystalString) : Void
     fun bg_QClipboard_setText_const_QString_R_QClipboard__Mode(_self_ : QClipboard*, unnamed_arg_0 : CrystalString, mode : ::Qt::Clipboard::Mode) : Void
     fun bg_QClipboard_mimeData_QClipboard__Mode(_self_ : QClipboard*, mode : ::Qt::Clipboard::Mode) : QMimeData*
+    fun bg_QClipboard_setMimeData_QMimeData_X(_self_ : QClipboard*, data : QMimeData*) : Void
     fun bg_QClipboard_setMimeData_QMimeData_X_QClipboard__Mode(_self_ : QClipboard*, data : QMimeData*, mode : ::Qt::Clipboard::Mode) : Void
     fun bg_QClipboard_image_QClipboard__Mode(_self_ : QClipboard*, mode : ::Qt::Clipboard::Mode) : QImage*
     fun bg_QClipboard_pixmap_QClipboard__Mode(_self_ : QClipboard*, mode : ::Qt::Clipboard::Mode) : QPixmap*
+    fun bg_QClipboard_setImage_const_QImage_R(_self_ : QClipboard*, unnamed_arg_0 : QImage*) : Void
     fun bg_QClipboard_setImage_const_QImage_R_QClipboard__Mode(_self_ : QClipboard*, unnamed_arg_0 : QImage*, mode : ::Qt::Clipboard::Mode) : Void
+    fun bg_QClipboard_setPixmap_const_QPixmap_R(_self_ : QClipboard*, unnamed_arg_0 : QPixmap*) : Void
     fun bg_QClipboard_setPixmap_const_QPixmap_R_QClipboard__Mode(_self_ : QClipboard*, unnamed_arg_0 : QPixmap*, mode : ::Qt::Clipboard::Mode) : Void
     fun bg_QClipboard_changed_QClipboard__Mode(_self_ : QClipboard*, mode : ::Qt::Clipboard::Mode) : Void
     fun bg_QClipboard_selectionChanged_(_self_ : QClipboard*) : Void
@@ -17694,6 +17745,7 @@ module Qt
     fun bg_QColorSpace_primaries_(_self_ : QColorSpace*) : ::Qt::ColorSpace::Primaries
     fun bg_QColorSpace_transferFunction_(_self_ : QColorSpace*) : ::Qt::ColorSpace::TransferFunction
     fun bg_QColorSpace_gamma_(_self_ : QColorSpace*) : Float32
+    fun bg_QColorSpace_setTransferFunction_QColorSpace__TransferFunction(_self_ : QColorSpace*, transfer_function : ::Qt::ColorSpace::TransferFunction) : Void
     fun bg_QColorSpace_setTransferFunction_QColorSpace__TransferFunction_float(_self_ : QColorSpace*, transfer_function : ::Qt::ColorSpace::TransferFunction, gamma : Float32) : Void
     fun bg_QColorSpace_withTransferFunction_QColorSpace__TransferFunction_float(_self_ : QColorSpace*, transfer_function : ::Qt::ColorSpace::TransferFunction, gamma : Float32) : QColorSpace*
     fun bg_QColorSpace_setPrimaries_QColorSpace__Primaries(_self_ : QColorSpace*, primaries_id : ::Qt::ColorSpace::Primaries) : Void
@@ -17714,7 +17766,6 @@ module Qt
     fun bg_QDrag_metaObject_(_self_ : QDrag*) : QMetaObject*
     fun bg_QDrag_qt_metacast_const_char_X(_self_ : QDrag*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QDrag_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QDrag*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QDrag_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QDrag_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QDrag__CONSTRUCT_QObject_X(drag_source : QObject*) : QDrag*
     fun bg_QDrag_setMimeData_QMimeData_X(_self_ : QDrag*, data : QMimeData*) : Void
@@ -17849,7 +17900,6 @@ module Qt
     fun bg_QInputMethod_metaObject_(_self_ : QInputMethod*) : QMetaObject*
     fun bg_QInputMethod_qt_metacast_const_char_X(_self_ : QInputMethod*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QInputMethod_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QInputMethod*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QInputMethod_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QInputMethod_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QInputMethod_inputItemTransform_(_self_ : QInputMethod*) : QTransform*
     fun bg_QInputMethod_setInputItemTransform_const_QTransform_R(_self_ : QInputMethod*, transform : QTransform*) : Void
@@ -17898,7 +17948,6 @@ module Qt
     fun bg_QGuiApplication_metaObject_(_self_ : QGuiApplication*) : QMetaObject*
     fun bg_QGuiApplication_qt_metacast_const_char_X(_self_ : QGuiApplication*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGuiApplication_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGuiApplication*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGuiApplication_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGuiApplication_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGuiApplication__CONSTRUCT_int_R_char_XX_int(argc : Int32*, argv : UInt8**, unnamed_arg_2 : Int32) : QGuiApplication*
     fun bg_QGuiApplication_setApplicationDisplayName_STATIC_const_QString_R(name : CrystalString) : Void
@@ -18043,7 +18092,6 @@ module Qt
     fun bg_QIconEngine__ScaledPixmapArgument_scale_SETTER_qreal(_self_ : QIconEngine_ScaledPixmapArgument*, scale : Float64) : Void
     fun bg_QIconEngine__ScaledPixmapArgument_pixmap_GETTER_(_self_ : QIconEngine_ScaledPixmapArgument*) : QPixmap*
     fun bg_QIconEngine__ScaledPixmapArgument_pixmap_SETTER_QPixmap(_self_ : QIconEngine_ScaledPixmapArgument*, pixmap : QPixmap*) : Void
-    fun bg_QImageReader_tr_STATIC_const_char_X(source_text : UInt8*) : CrystalString
     fun bg_QImageReader_tr_STATIC_const_char_X_const_char_X_int(source_text : UInt8*, disambiguation : UInt8*, n : Int32) : CrystalString
     fun bg_QImageReader__CONSTRUCT_() : QImageReader*
     fun bg_QImageReader__CONSTRUCT_QIODevice_X(device : QIODevice*) : QImageReader*
@@ -18098,7 +18146,6 @@ module Qt
     fun bg_QImageReader_supportedImageFormats_STATIC_() : ContainerQListQByteArray*
     fun bg_QImageReader_supportedMimeTypes_STATIC_() : ContainerQListQByteArray*
     fun bg_QImageReader_imageFormatsForMimeType_STATIC_const_QByteArray_R(mime_type : CrystalString) : ContainerQListQByteArray*
-    fun bg_QImageWriter_tr_STATIC_const_char_X(source_text : UInt8*) : CrystalString
     fun bg_QImageWriter_tr_STATIC_const_char_X_const_char_X_int(source_text : UInt8*, disambiguation : UInt8*, n : Int32) : CrystalString
     fun bg_QImageWriter__CONSTRUCT_() : QImageWriter*
     fun bg_QImageWriter__CONSTRUCT_QIODevice_X_const_QByteArray_R(device : QIODevice*, format : CrystalString) : QImageWriter*
@@ -18362,7 +18409,6 @@ module Qt
     fun bg_QMovie_metaObject_(_self_ : QMovie*) : QMetaObject*
     fun bg_QMovie_qt_metacast_const_char_X(_self_ : QMovie*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QMovie_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QMovie*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QMovie_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QMovie_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QMovie__CONSTRUCT_QObject_X(parent : QObject*) : QMovie*
     fun bg_QMovie__CONSTRUCT_QIODevice_X(device : QIODevice*) : QMovie*
@@ -18434,7 +18480,6 @@ module Qt
     fun bg_QOffscreenSurface_metaObject_(_self_ : QOffscreenSurface*) : QMetaObject*
     fun bg_QOffscreenSurface_qt_metacast_const_char_X(_self_ : QOffscreenSurface*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QOffscreenSurface_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QOffscreenSurface*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QOffscreenSurface_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QOffscreenSurface_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QOffscreenSurface__CONSTRUCT_QScreen_X_QObject_X(screen : QScreen*, parent : QObject*) : QOffscreenSurface*
     fun bg_QOffscreenSurface__CONSTRUCT_QScreen_X(screen : QScreen*) : QOffscreenSurface*
@@ -18453,7 +18498,7 @@ module Qt
     fun bg_QOffscreenSurface_setNativeHandle_void_X(_self_ : QOffscreenSurface*, handle : Void*) : Void
     fun bg_QOffscreenSurface_screenChanged_QScreen_X(_self_ : QOffscreenSurface*, screen : QScreen*) : Void
     fun bg_QOffscreenSurface_staticMetaObject_STATIC_GETTER_() : QMetaObject*
-    fun bg_QOffscreenSurface_AS_Surface_(_self_ : QOffscreenSurface*) : QSurface*
+    fun bg_QOffscreenSurface_AS_QSurface_(_self_ : QOffscreenSurface*) : QSurface*
     fun bg_QObject_event_QEvent_X(_self_ : QOffscreenSurface*, event : QEvent*) : Bool
     fun bg_QObject_eventFilter_QObject_X_QEvent_X(_self_ : QOffscreenSurface*, watched : QObject*, event : QEvent*) : Bool
     fun bg_QObject_timerEvent_QTimerEvent_X(_self_ : QOffscreenSurface*, event : QTimerEvent*) : Void
@@ -18479,7 +18524,6 @@ module Qt
     fun bg_QPaintDeviceWindow_metaObject_(_self_ : QPaintDeviceWindow*) : QMetaObject*
     fun bg_QPaintDeviceWindow_qt_metacast_const_char_X(_self_ : QPaintDeviceWindow*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QPaintDeviceWindow_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QPaintDeviceWindow*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QPaintDeviceWindow_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QPaintDeviceWindow_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QPaintDeviceWindow_update_const_QRect_R(_self_ : QPaintDeviceWindow*, rect : QRect) : Void
     fun bg_QPaintDeviceWindow_update_const_QRegion_R(_self_ : QPaintDeviceWindow*, region : QRegion*) : Void
@@ -18493,7 +18537,7 @@ module Qt
     fun bg_QPaintDeviceWindow_event_QEvent_X(_self_ : QPaintDeviceWindow*, event : QEvent*) : Bool
     fun bg_QPaintDeviceWindow__CONSTRUCT_QPaintDeviceWindowPrivate_R_QWindow_X(dd : QPaintDeviceWindowPrivate*, parent : QWindow*) : QPaintDeviceWindow*
     fun bg_QPaintDeviceWindow_staticMetaObject_STATIC_GETTER_() : QMetaObject*
-    fun bg_QPaintDeviceWindow_AS_PaintDevice_(_self_ : QPaintDeviceWindow*) : QPaintDevice*
+    fun bg_QPaintDeviceWindow_AS_QPaintDevice_(_self_ : QPaintDeviceWindow*) : QPaintDevice*
     fun bg_QWindow_surfaceType_(_self_ : QPaintDeviceWindow*) : ::Qt::Surface::SurfaceType
     fun bg_QWindow_format_(_self_ : QPaintDeviceWindow*) : QSurfaceFormat*
     fun bg_QWindow_size_(_self_ : QPaintDeviceWindow*) : QSize
@@ -18698,20 +18742,26 @@ module Qt
     fun bg_QPainter_setOpacity_qreal(_self_ : QPainter*, opacity : Float64) : Void
     fun bg_QPainter_clipRegion_(_self_ : QPainter*) : QRegion*
     fun bg_QPainter_clipPath_(_self_ : QPainter*) : QPainterPath*
+    fun bg_QPainter_setClipRect_const_QRectF_R(_self_ : QPainter*, unnamed_arg_0 : QRectF) : Void
     fun bg_QPainter_setClipRect_const_QRectF_R_Qt__ClipOperation(_self_ : QPainter*, unnamed_arg_0 : QRectF, op : ::Qt::ClipOperation) : Void
+    fun bg_QPainter_setClipRect_const_QRect_R(_self_ : QPainter*, unnamed_arg_0 : QRect) : Void
     fun bg_QPainter_setClipRect_const_QRect_R_Qt__ClipOperation(_self_ : QPainter*, unnamed_arg_0 : QRect, op : ::Qt::ClipOperation) : Void
     fun bg_QPainter_setClipRect_int_int_int_int_Qt__ClipOperation(_self_ : QPainter*, x : Int32, y : Int32, w : Int32, h : Int32, op : ::Qt::ClipOperation) : Void
+    fun bg_QPainter_setClipRegion_const_QRegion_R(_self_ : QPainter*, unnamed_arg_0 : QRegion*) : Void
     fun bg_QPainter_setClipRegion_const_QRegion_R_Qt__ClipOperation(_self_ : QPainter*, unnamed_arg_0 : QRegion*, op : ::Qt::ClipOperation) : Void
+    fun bg_QPainter_setClipPath_const_QPainterPath_R(_self_ : QPainter*, path : QPainterPath*) : Void
     fun bg_QPainter_setClipPath_const_QPainterPath_R_Qt__ClipOperation(_self_ : QPainter*, path : QPainterPath*, op : ::Qt::ClipOperation) : Void
     fun bg_QPainter_setClipping_bool(_self_ : QPainter*, enable : Bool) : Void
     fun bg_QPainter_hasClipping_(_self_ : QPainter*) : Bool
     fun bg_QPainter_clipBoundingRect_(_self_ : QPainter*) : QRectF
     fun bg_QPainter_save_(_self_ : QPainter*) : Void
     fun bg_QPainter_restore_(_self_ : QPainter*) : Void
+    fun bg_QPainter_setTransform_const_QTransform_R(_self_ : QPainter*, transform : QTransform*) : Void
     fun bg_QPainter_setTransform_const_QTransform_R_bool(_self_ : QPainter*, transform : QTransform*, combine : Bool) : Void
     fun bg_QPainter_transform_(_self_ : QPainter*) : QTransform*
     fun bg_QPainter_deviceTransform_(_self_ : QPainter*) : QTransform*
     fun bg_QPainter_resetTransform_(_self_ : QPainter*) : Void
+    fun bg_QPainter_setWorldTransform_const_QTransform_R(_self_ : QPainter*, matrix : QTransform*) : Void
     fun bg_QPainter_setWorldTransform_const_QTransform_R_bool(_self_ : QPainter*, matrix : QTransform*, combine : Bool) : Void
     fun bg_QPainter_worldTransform_(_self_ : QPainter*) : QTransform*
     fun bg_QPainter_combinedTransform_(_self_ : QPainter*) : QTransform*
@@ -18852,7 +18902,9 @@ module Qt
     fun bg_QPainter_eraseRect_const_QRectF_R(_self_ : QPainter*, unnamed_arg_0 : QRectF) : Void
     fun bg_QPainter_eraseRect_int_int_int_int(_self_ : QPainter*, x : Int32, y : Int32, w : Int32, h : Int32) : Void
     fun bg_QPainter_eraseRect_const_QRect_R(_self_ : QPainter*, unnamed_arg_0 : QRect) : Void
+    fun bg_QPainter_setRenderHint_QPainter__RenderHint(_self_ : QPainter*, hint : ::Qt::Painter::RenderHint) : Void
     fun bg_QPainter_setRenderHint_QPainter__RenderHint_bool(_self_ : QPainter*, hint : ::Qt::Painter::RenderHint, on : Bool) : Void
+    fun bg_QPainter_setRenderHints_QPainter__RenderHints(_self_ : QPainter*, hints : ::Qt::Painter::RenderHints) : Void
     fun bg_QPainter_setRenderHints_QPainter__RenderHints_bool(_self_ : QPainter*, hints : ::Qt::Painter::RenderHints, on : Bool) : Void
     fun bg_QPainter_renderHints_(_self_ : QPainter*) : ::Qt::Painter::RenderHints
     fun bg_QPainter_testRenderHint_QPainter__RenderHint(_self_ : QPainter*, hint : ::Qt::Painter::RenderHint) : Bool
@@ -18992,15 +19044,14 @@ module Qt
     fun bg_QPainterPathStroker_setCurveThreshold_qreal(_self_ : QPainterPathStroker*, threshold : Float64) : Void
     fun bg_QPainterPathStroker_curveThreshold_(_self_ : QPainterPathStroker*) : Float64
     fun bg_QPainterPathStroker_setDashPattern_Qt__PenStyle(_self_ : QPainterPathStroker*, unnamed_arg_0 : ::Qt::PenStyle) : Void
-    fun bg_QPainterPathStroker_setDashPattern_const_QVector_qreal__R(_self_ : QPainterPathStroker*, dash_pattern : ContainerQVectorQreal*) : Void
-    fun bg_QPainterPathStroker_dashPattern_(_self_ : QPainterPathStroker*) : ContainerQVectorQreal*
+    fun bg_QPainterPathStroker_setDashPattern_const_QVector_qreal__R(_self_ : QPainterPathStroker*, dash_pattern : ContainerQVectorDouble*) : Void
+    fun bg_QPainterPathStroker_dashPattern_(_self_ : QPainterPathStroker*) : ContainerQVectorDouble*
     fun bg_QPainterPathStroker_setDashOffset_qreal(_self_ : QPainterPathStroker*, offset : Float64) : Void
     fun bg_QPainterPathStroker_dashOffset_(_self_ : QPainterPathStroker*) : Float64
     fun bg_QPainterPathStroker_createStroke_const_QPainterPath_R(_self_ : QPainterPathStroker*, path : QPainterPath*) : QPainterPath*
     fun bg_QPdfWriter_metaObject_(_self_ : QPdfWriter*) : QMetaObject*
     fun bg_QPdfWriter_qt_metacast_const_char_X(_self_ : QPdfWriter*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QPdfWriter_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QPdfWriter*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QPdfWriter_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QPdfWriter_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QPdfWriter__CONSTRUCT_const_QString_R(filename : CrystalString) : QPdfWriter*
     fun bg_QPdfWriter__CONSTRUCT_QIODevice_X(device : QIODevice*) : QPdfWriter*
@@ -19021,7 +19072,7 @@ module Qt
     fun bg_QPdfWriter_paintEngine_(_self_ : QPdfWriter*) : QPaintEngine*
     fun bg_QPdfWriter_metric_QPaintDevice__PaintDeviceMetric(_self_ : QPdfWriter*, metric : ::Qt::PaintDevice::PaintDeviceMetric) : Int32
     fun bg_QPdfWriter_staticMetaObject_STATIC_GETTER_() : QMetaObject*
-    fun bg_QPdfWriter_AS_PagedPaintDevice_(_self_ : QPdfWriter*) : QPagedPaintDevice*
+    fun bg_QPdfWriter_AS_QPagedPaintDevice_(_self_ : QPdfWriter*) : QPagedPaintDevice*
     fun bg_QObject_event_QEvent_X(_self_ : QPdfWriter*, event : QEvent*) : Bool
     fun bg_QObject_eventFilter_QObject_X_QEvent_X(_self_ : QPdfWriter*, watched : QObject*, event : QEvent*) : Bool
     fun bg_QObject_timerEvent_QTimerEvent_X(_self_ : QPdfWriter*, event : QTimerEvent*) : Void
@@ -19038,6 +19089,19 @@ module Qt
     fun bg_QPdfWriter_devType_(_self_ : QPdfWriter*) : Int32
     fun bg_QPdfWriter_initPainter_QPainter_X(_self_ : QPdfWriter*, painter : QPainter*) : Void
     fun bg_QPdfWriter_sharedPainter_(_self_ : QPdfWriter*) : QPainter*
+    fun bg_QPdfWriter_paintingActive_(_self_ : QPdfWriter*) : Bool
+    fun bg_QPdfWriter_width_(_self_ : QPdfWriter*) : Int32
+    fun bg_QPdfWriter_height_(_self_ : QPdfWriter*) : Int32
+    fun bg_QPdfWriter_widthMM_(_self_ : QPdfWriter*) : Int32
+    fun bg_QPdfWriter_heightMM_(_self_ : QPdfWriter*) : Int32
+    fun bg_QPdfWriter_logicalDpiX_(_self_ : QPdfWriter*) : Int32
+    fun bg_QPdfWriter_logicalDpiY_(_self_ : QPdfWriter*) : Int32
+    fun bg_QPdfWriter_physicalDpiX_(_self_ : QPdfWriter*) : Int32
+    fun bg_QPdfWriter_physicalDpiY_(_self_ : QPdfWriter*) : Int32
+    fun bg_QPdfWriter_devicePixelRatio_(_self_ : QPdfWriter*) : Int32
+    fun bg_QPdfWriter_devicePixelRatioF_(_self_ : QPdfWriter*) : Float64
+    fun bg_QPdfWriter_colorCount_(_self_ : QPdfWriter*) : Int32
+    fun bg_QPdfWriter_depth_(_self_ : QPdfWriter*) : Int32
     fun bg_QPdfWriter_newPage_SUPER_(_self_ : QPdfWriter*) : Bool
     fun bg_QPdfWriter_paintEngine_SUPER_(_self_ : QPdfWriter*) : QPaintEngine*
     fun bg_QPdfWriter_metric_SUPER_QPaintDevice__PaintDeviceMetric(_self_ : QPdfWriter*, metric : ::Qt::PaintDevice::PaintDeviceMetric) : Int32
@@ -19061,13 +19125,9 @@ module Qt
     fun bg_QPicture_data_(_self_ : QPicture*) : UInt8*
     fun bg_QPicture_setData_const_char_X_uint(_self_ : QPicture*, data : UInt8*, size : UInt32) : Void
     fun bg_QPicture_play_QPainter_X(_self_ : QPicture*, p : QPainter*) : Bool
-    fun bg_QPicture_load_QIODevice_X(_self_ : QPicture*, dev : QIODevice*) : Bool
     fun bg_QPicture_load_QIODevice_X_const_char_X(_self_ : QPicture*, dev : QIODevice*, format : UInt8*) : Bool
-    fun bg_QPicture_load_const_QString_R(_self_ : QPicture*, file_name : CrystalString) : Bool
     fun bg_QPicture_load_const_QString_R_const_char_X(_self_ : QPicture*, file_name : CrystalString, format : UInt8*) : Bool
-    fun bg_QPicture_save_QIODevice_X(_self_ : QPicture*, dev : QIODevice*) : Bool
     fun bg_QPicture_save_QIODevice_X_const_char_X(_self_ : QPicture*, dev : QIODevice*, format : UInt8*) : Bool
-    fun bg_QPicture_save_const_QString_R(_self_ : QPicture*, file_name : CrystalString) : Bool
     fun bg_QPicture_save_const_QString_R_const_char_X(_self_ : QPicture*, file_name : CrystalString, format : UInt8*) : Bool
     fun bg_QPicture_boundingRect_(_self_ : QPicture*) : QRect
     fun bg_QPicture_setBoundingRect_const_QRect_R(_self_ : QPicture*, r : QRect) : Void
@@ -19109,7 +19169,6 @@ module Qt
     fun bg_QRasterWindow_metaObject_(_self_ : QRasterWindow*) : QMetaObject*
     fun bg_QRasterWindow_qt_metacast_const_char_X(_self_ : QRasterWindow*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QRasterWindow_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QRasterWindow*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QRasterWindow_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QRasterWindow_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QRasterWindow__CONSTRUCT_QWindow_X(parent : QWindow*) : QRasterWindow*
     fun bg_QRasterWindow_metric_QPaintDevice__PaintDeviceMetric(_self_ : QRasterWindow*, metric : ::Qt::PaintDevice::PaintDeviceMetric) : Int32
@@ -19144,6 +19203,9 @@ module Qt
     fun bg_QObject_customEvent_QEvent_X(_self_ : QRasterWindow*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_const_QMetaMethod_R(_self_ : QRasterWindow*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_const_QMetaMethod_R(_self_ : QRasterWindow*, signal : QMetaMethod*) : Void
+    fun bg_QPaintDeviceWindow_devType_(_self_ : QRasterWindow*) : Int32
+    fun bg_QPaintDeviceWindow_initPainter_QPainter_X(_self_ : QRasterWindow*, painter : QPainter*) : Void
+    fun bg_QPaintDeviceWindow_sharedPainter_(_self_ : QRasterWindow*) : QPainter*
     fun bg_QRasterWindow_metric_SUPER_QPaintDevice__PaintDeviceMetric(_self_ : QRasterWindow*, metric : ::Qt::PaintDevice::PaintDeviceMetric) : Int32
     fun bg_QPaintDeviceWindow_paintEvent_SUPER_QPaintEvent_X(_self_ : QRasterWindow*, event : QPaintEvent*) : Void
     fun bg_QPaintDeviceWindow_exposeEvent_SUPER_QExposeEvent_X(_self_ : QRasterWindow*, unnamed_arg_0 : QExposeEvent*) : Void
@@ -19175,12 +19237,14 @@ module Qt
     fun bg_QObject_customEvent_SUPER_QEvent_X(_self_ : QRasterWindow*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_SUPER_const_QMetaMethod_R(_self_ : QRasterWindow*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(_self_ : QRasterWindow*, signal : QMetaMethod*) : Void
+    fun bg_QPaintDeviceWindow_devType_SUPER_(_self_ : QRasterWindow*) : Int32
+    fun bg_QPaintDeviceWindow_initPainter_SUPER_QPainter_X(_self_ : QRasterWindow*, painter : QPainter*) : Void
+    fun bg_QPaintDeviceWindow_sharedPainter_SUPER_(_self_ : QRasterWindow*) : QPainter*
     fun bg_BgInherit_QRasterWindow_JUMPTABLE_BgJumptable_QRasterWindow_R(_self_ : QRasterWindow*, table : BgJumptable_QRasterWindow*) : Void
     fun bg_BgInherit_QRasterWindow_SET_META_BindgenQtMetaObject(_self_ : QRasterWindow*, meta : Void*) : Void
     fun bg_QScreen_metaObject_(_self_ : QScreen*) : QMetaObject*
     fun bg_QScreen_qt_metacast_const_char_X(_self_ : QScreen*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QScreen_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QScreen*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QScreen_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QScreen_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QScreen_handle_(_self_ : QScreen*) : QPlatformScreen*
     fun bg_QScreen_name_(_self_ : QScreen*) : CrystalString
@@ -19258,6 +19322,7 @@ module Qt
     fun bg_QStandardItem__CONSTRUCT_const_QIcon_R_const_QString_R(icon : QIcon*, text : CrystalString) : QStandardItem*
     fun bg_QStandardItem__CONSTRUCT_int_int(rows : Int32, columns : Int32) : QStandardItem*
     fun bg_QStandardItem_data_int(_self_ : QStandardItem*, role : Int32) : CrystalVariant
+    fun bg_QStandardItem_setData_const_QVariant_R(_self_ : QStandardItem*, value : CrystalVariant) : Void
     fun bg_QStandardItem_setData_const_QVariant_R_int(_self_ : QStandardItem*, value : CrystalVariant, role : Int32) : Void
     fun bg_QStandardItem_clearData_(_self_ : QStandardItem*) : Void
     fun bg_QStandardItem_text_(_self_ : QStandardItem*) : CrystalString
@@ -19350,11 +19415,11 @@ module Qt
     fun bg_QStandardItem_type_SUPER_(_self_ : QStandardItem*) : Int32
     fun bg_QStandardItem_read_SUPER_QDataStream_R(_self_ : QStandardItem*, in_ : QDataStream*) : Void
     fun bg_QStandardItem_write_SUPER_QDataStream_R(_self_ : QStandardItem*, out_ : QDataStream*) : Void
+    fun bg_QStandardItem__OPERATOR_lt_SUPER_const_QStandardItem_R(_self_ : QStandardItem*, other : QStandardItem*) : Bool
     fun bg_BgInherit_QStandardItem_JUMPTABLE_BgJumptable_QStandardItem_R(_self_ : QStandardItem*, table : BgJumptable_QStandardItem*) : Void
     fun bg_QStandardItemModel_metaObject_(_self_ : QStandardItemModel*) : QMetaObject*
     fun bg_QStandardItemModel_qt_metacast_const_char_X(_self_ : QStandardItemModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QStandardItemModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QStandardItemModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QStandardItemModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QStandardItemModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QStandardItemModel__CONSTRUCT_QObject_X(parent : QObject*) : QStandardItemModel*
     fun bg_QStandardItemModel__CONSTRUCT_int_int_QObject_X(rows : Int32, columns : Int32, parent : QObject*) : QStandardItemModel*
@@ -19518,7 +19583,6 @@ module Qt
     fun bg_QStyleHints_metaObject_(_self_ : QStyleHints*) : QMetaObject*
     fun bg_QStyleHints_qt_metacast_const_char_X(_self_ : QStyleHints*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QStyleHints_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QStyleHints*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QStyleHints_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QStyleHints_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QStyleHints_setMouseDoubleClickInterval_int(_self_ : QStyleHints*, mouse_double_click_interval : Int32) : Void
     fun bg_QStyleHints_mouseDoubleClickInterval_(_self_ : QStyleHints*) : Int32
@@ -19596,7 +19660,6 @@ module Qt
     fun bg_QTextObject_metaObject_(_self_ : QTextObject*) : QMetaObject*
     fun bg_QTextObject_qt_metacast_const_char_X(_self_ : QTextObject*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTextObject_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTextObject*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTextObject_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTextObject_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTextObject__CONSTRUCT_QTextDocument_X(doc : QTextDocument*) : QTextObject*
     fun bg_QTextObject_setFormat_const_QTextFormat_R(_self_ : QTextObject*, format : QTextFormat*) : Void
@@ -19626,7 +19689,6 @@ module Qt
     fun bg_QTextBlockGroup_metaObject_(_self_ : QTextBlockGroup*) : QMetaObject*
     fun bg_QTextBlockGroup_qt_metacast_const_char_X(_self_ : QTextBlockGroup*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTextBlockGroup_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTextBlockGroup*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTextBlockGroup_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTextBlockGroup_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTextBlockGroup__CONSTRUCT_QTextDocument_X(doc : QTextDocument*) : QTextBlockGroup*
     fun bg_QTextBlockGroup_blockInserted_const_QTextBlock_R(_self_ : QTextBlockGroup*, block : QTextBlock*) : Void
@@ -19658,7 +19720,6 @@ module Qt
     fun bg_QTextFrame_metaObject_(_self_ : QTextFrame*) : QMetaObject*
     fun bg_QTextFrame_qt_metacast_const_char_X(_self_ : QTextFrame*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTextFrame_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTextFrame*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTextFrame_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTextFrame_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTextFrame__CONSTRUCT_QTextDocument_X(doc : QTextDocument*) : QTextFrame*
     fun bg_QTextFrame_setFrameFormat_const_QTextFrameFormat_R(_self_ : QTextFrame*, format : QTextFrameFormat*) : Void
@@ -19772,7 +19833,6 @@ module Qt
     fun bg_QSyntaxHighlighter_metaObject_(_self_ : QSyntaxHighlighter*) : QMetaObject*
     fun bg_QSyntaxHighlighter_qt_metacast_const_char_X(_self_ : QSyntaxHighlighter*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSyntaxHighlighter_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSyntaxHighlighter*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSyntaxHighlighter_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSyntaxHighlighter_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSyntaxHighlighter__CONSTRUCT_QObject_X(parent : QObject*) : QSyntaxHighlighter*
     fun bg_QSyntaxHighlighter__CONSTRUCT_QTextDocument_X(parent : QTextDocument*) : QSyntaxHighlighter*
@@ -19838,7 +19898,6 @@ module Qt
     fun bg_QTextList_metaObject_(_self_ : QTextList*) : QMetaObject*
     fun bg_QTextList_qt_metacast_const_char_X(_self_ : QTextList*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTextList_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTextList*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTextList_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTextList_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTextList__CONSTRUCT_QTextDocument_X(doc : QTextDocument*) : QTextList*
     fun bg_QTextList_count_(_self_ : QTextList*) : Int32
@@ -19895,7 +19954,6 @@ module Qt
     fun bg_QTextTable_metaObject_(_self_ : QTextTable*) : QMetaObject*
     fun bg_QTextTable_qt_metacast_const_char_X(_self_ : QTextTable*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTextTable_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTextTable*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTextTable_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTextTable_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTextTable__CONSTRUCT_QTextDocument_X(doc : QTextDocument*) : QTextTable*
     fun bg_QTextTable_resize_int_int(_self_ : QTextTable*, rows : Int32, cols : Int32) : Void
@@ -19937,7 +19995,6 @@ module Qt
     fun bg_QValidator_metaObject_(_self_ : QValidator*) : QMetaObject*
     fun bg_QValidator_qt_metacast_const_char_X(_self_ : QValidator*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QValidator_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QValidator*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QValidator_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QValidator_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QValidator__CONSTRUCT_QObject_X(parent : QObject*) : QValidator*
     fun bg_QValidator_setLocale_const_QLocale_R(_self_ : QValidator*, locale : QLocale*) : Void
@@ -19969,7 +20026,6 @@ module Qt
     fun bg_QIntValidator_metaObject_(_self_ : QIntValidator*) : QMetaObject*
     fun bg_QIntValidator_qt_metacast_const_char_X(_self_ : QIntValidator*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QIntValidator_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QIntValidator*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QIntValidator_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QIntValidator_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QIntValidator__CONSTRUCT_QObject_X(parent : QObject*) : QIntValidator*
     fun bg_QIntValidator__CONSTRUCT_int_int_QObject_X(bottom : Int32, top : Int32, parent : QObject*) : QIntValidator*
@@ -20007,7 +20063,6 @@ module Qt
     fun bg_QDoubleValidator_metaObject_(_self_ : QDoubleValidator*) : QMetaObject*
     fun bg_QDoubleValidator_qt_metacast_const_char_X(_self_ : QDoubleValidator*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QDoubleValidator_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QDoubleValidator*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QDoubleValidator_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QDoubleValidator_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QDoubleValidator__CONSTRUCT_QObject_X(parent : QObject*) : QDoubleValidator*
     fun bg_QDoubleValidator__CONSTRUCT_double_double_int_QObject_X(bottom : Float64, top : Float64, decimals : Int32, parent : QObject*) : QDoubleValidator*
@@ -20053,7 +20108,6 @@ module Qt
     fun bg_QRegularExpressionValidator_metaObject_(_self_ : QRegularExpressionValidator*) : QMetaObject*
     fun bg_QRegularExpressionValidator_qt_metacast_const_char_X(_self_ : QRegularExpressionValidator*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QRegularExpressionValidator_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QRegularExpressionValidator*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QRegularExpressionValidator_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QRegularExpressionValidator_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QRegularExpressionValidator__CONSTRUCT_QObject_X(parent : QObject*) : QRegularExpressionValidator*
     fun bg_QRegularExpressionValidator__CONSTRUCT_const_QRegularExpression_R_QObject_X(re : QRegularExpression*, parent : QObject*) : QRegularExpressionValidator*
@@ -20113,7 +20167,6 @@ module Qt
     fun bg_QWidget_metaObject_(_self_ : QWidget*) : QMetaObject*
     fun bg_QWidget_qt_metacast_const_char_X(_self_ : QWidget*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QWidget_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QWidget*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QWidget_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QWidget_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QWidget__CONSTRUCT_QWidget_X(parent : QWidget*) : QWidget*
     fun bg_QWidget__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, f : ::Qt::WindowFlags) : QWidget*
@@ -20272,7 +20325,9 @@ module Qt
     fun bg_QWidget_releaseKeyboard_(_self_ : QWidget*) : Void
     fun bg_QWidget_grabShortcut_const_QKeySequence_R_Qt__ShortcutContext(_self_ : QWidget*, key : QKeySequence*, context : ::Qt::ShortcutContext) : Int32
     fun bg_QWidget_releaseShortcut_int(_self_ : QWidget*, id : Int32) : Void
+    fun bg_QWidget_setShortcutEnabled_int(_self_ : QWidget*, id : Int32) : Void
     fun bg_QWidget_setShortcutEnabled_int_bool(_self_ : QWidget*, id : Int32, enable : Bool) : Void
+    fun bg_QWidget_setShortcutAutoRepeat_int(_self_ : QWidget*, id : Int32) : Void
     fun bg_QWidget_setShortcutAutoRepeat_int_bool(_self_ : QWidget*, id : Int32, enable : Bool) : Void
     fun bg_QWidget_mouseGrabber_STATIC_() : QWidget*
     fun bg_QWidget_keyboardGrabber_STATIC_() : QWidget*
@@ -20350,12 +20405,14 @@ module Qt
     fun bg_QWidget_parentWidget_(_self_ : QWidget*) : QWidget*
     fun bg_QWidget_setWindowFlags_Qt__WindowFlags(_self_ : QWidget*, type : ::Qt::WindowFlags) : Void
     fun bg_QWidget_windowFlags_(_self_ : QWidget*) : ::Qt::WindowFlags
+    fun bg_QWidget_setWindowFlag_Qt__WindowType(_self_ : QWidget*, unnamed_arg_0 : ::Qt::WindowType) : Void
     fun bg_QWidget_setWindowFlag_Qt__WindowType_bool(_self_ : QWidget*, unnamed_arg_0 : ::Qt::WindowType, on : Bool) : Void
     fun bg_QWidget_overrideWindowFlags_Qt__WindowFlags(_self_ : QWidget*, type : ::Qt::WindowFlags) : Void
     fun bg_QWidget_windowType_(_self_ : QWidget*) : ::Qt::WindowType
     fun bg_QWidget_find_STATIC_WId(unnamed_arg_0 : LibC::ULongLong) : QWidget*
     fun bg_QWidget_childAt_int_int(_self_ : QWidget*, x : Int32, y : Int32) : QWidget*
     fun bg_QWidget_childAt_const_QPoint_R(_self_ : QWidget*, p : QPoint) : QWidget*
+    fun bg_QWidget_setAttribute_Qt__WidgetAttribute(_self_ : QWidget*, unnamed_arg_0 : ::Qt::Widget::Attribute) : Void
     fun bg_QWidget_setAttribute_Qt__WidgetAttribute_bool(_self_ : QWidget*, unnamed_arg_0 : ::Qt::Widget::Attribute, on : Bool) : Void
     fun bg_QWidget_testAttribute_Qt__WidgetAttribute(_self_ : QWidget*, unnamed_arg_0 : ::Qt::Widget::Attribute) : Bool
     fun bg_QWidget_paintEngine_(_self_ : QWidget*) : QPaintEngine*
@@ -20414,7 +20471,7 @@ module Qt
     fun bg_QWidget_focusPreviousChild_(_self_ : QWidget*) : Bool
     fun bg_QWidget__CONSTRUCT_QWidgetPrivate_R_QWidget_X_Qt__WindowFlags(d : QWidgetPrivate*, parent : QWidget*, f : ::Qt::WindowFlags) : QWidget*
     fun bg_QWidget_staticMetaObject_STATIC_GETTER_() : QMetaObject*
-    fun bg_QWidget_AS_PaintDevice_(_self_ : QWidget*) : QPaintDevice*
+    fun bg_QWidget_AS_QPaintDevice_(_self_ : QWidget*) : QPaintDevice*
     fun bg_QObject_eventFilter_QObject_X_QEvent_X(_self_ : QWidget*, watched : QObject*, event : QEvent*) : Bool
     fun bg_QObject_timerEvent_QTimerEvent_X(_self_ : QWidget*, event : QTimerEvent*) : Void
     fun bg_QObject_childEvent_QChildEvent_X(_self_ : QWidget*, event : QChildEvent*) : Void
@@ -20488,7 +20545,6 @@ module Qt
     fun bg_QAbstractButton_metaObject_(_self_ : QAbstractButton*) : QMetaObject*
     fun bg_QAbstractButton_qt_metacast_const_char_X(_self_ : QAbstractButton*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractButton_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractButton*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractButton_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractButton_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractButton__CONSTRUCT_QWidget_X(parent : QWidget*) : QAbstractButton*
     fun bg_QAbstractButton_setText_const_QString_R(_self_ : QAbstractButton*, text : CrystalString) : Void
@@ -20630,7 +20686,6 @@ module Qt
     fun bg_QAbstractSpinBox_metaObject_(_self_ : QAbstractSpinBox*) : QMetaObject*
     fun bg_QAbstractSpinBox_qt_metacast_const_char_X(_self_ : QAbstractSpinBox*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractSpinBox_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractSpinBox*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractSpinBox_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractSpinBox_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractSpinBox__CONSTRUCT_QWidget_X(parent : QWidget*) : QAbstractSpinBox*
     fun bg_QAbstractSpinBox_buttonSymbols_(_self_ : QAbstractSpinBox*) : ::Qt::AbstractSpinBox::ButtonSymbols
@@ -20774,7 +20829,6 @@ module Qt
     fun bg_QAbstractSlider_metaObject_(_self_ : QAbstractSlider*) : QMetaObject*
     fun bg_QAbstractSlider_qt_metacast_const_char_X(_self_ : QAbstractSlider*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractSlider_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractSlider*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractSlider_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractSlider_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractSlider__CONSTRUCT_QWidget_X(parent : QWidget*) : QAbstractSlider*
     fun bg_QAbstractSlider_orientation_(_self_ : QAbstractSlider*) : ::Qt::Orientation
@@ -20808,6 +20862,7 @@ module Qt
     fun bg_QAbstractSlider_rangeChanged_int_int(_self_ : QAbstractSlider*, min : Int32, max : Int32) : Void
     fun bg_QAbstractSlider_actionTriggered_int(_self_ : QAbstractSlider*, action : Int32) : Void
     fun bg_QAbstractSlider_event_QEvent_X(_self_ : QAbstractSlider*, event : QEvent*) : Bool
+    fun bg_QAbstractSlider_setRepeatAction_QAbstractSlider__SliderAction(_self_ : QAbstractSlider*, action : ::Qt::AbstractSlider::SliderAction) : Void
     fun bg_QAbstractSlider_setRepeatAction_QAbstractSlider__SliderAction_int_int(_self_ : QAbstractSlider*, action : ::Qt::AbstractSlider::SliderAction, threshold_time : Int32, repeat_time : Int32) : Void
     fun bg_QAbstractSlider_repeatAction_(_self_ : QAbstractSlider*) : ::Qt::AbstractSlider::SliderAction
     fun bg_QAbstractSlider_sliderChange_QAbstractSlider__SliderChange(_self_ : QAbstractSlider*, change : ::Qt::AbstractSlider::SliderChange) : Void
@@ -20917,7 +20972,6 @@ module Qt
     fun bg_QSlider_metaObject_(_self_ : QSlider*) : QMetaObject*
     fun bg_QSlider_qt_metacast_const_char_X(_self_ : QSlider*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSlider_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSlider*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSlider_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSlider_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSlider__CONSTRUCT_QWidget_X(parent : QWidget*) : QSlider*
     fun bg_QSlider__CONSTRUCT_Qt__Orientation_QWidget_X(orientation : ::Qt::Orientation, parent : QWidget*) : QSlider*
@@ -21026,7 +21080,6 @@ module Qt
     fun bg_QStyle_metaObject_(_self_ : QStyle*) : QMetaObject*
     fun bg_QStyle_qt_metacast_const_char_X(_self_ : QStyle*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QStyle_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QStyle*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QStyle_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QStyle_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QStyle__CONSTRUCT_QStylePrivate_R(dd : QStylePrivate*) : QStyle*
     fun bg_QStyle__CONSTRUCT_() : QStyle*
@@ -21092,7 +21145,6 @@ module Qt
     fun bg_QTabBar_metaObject_(_self_ : QTabBar*) : QMetaObject*
     fun bg_QTabBar_qt_metacast_const_char_X(_self_ : QTabBar*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTabBar_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTabBar*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTabBar_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTabBar_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTabBar__CONSTRUCT_QWidget_X(parent : QWidget*) : QTabBar*
     fun bg_QTabBar_shape_(_self_ : QTabBar*) : ::Qt::TabBar::Shape
@@ -21269,7 +21321,6 @@ module Qt
     fun bg_QTabWidget_metaObject_(_self_ : QTabWidget*) : QMetaObject*
     fun bg_QTabWidget_qt_metacast_const_char_X(_self_ : QTabWidget*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTabWidget_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTabWidget*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTabWidget_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTabWidget_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTabWidget__CONSTRUCT_QWidget_X(parent : QWidget*) : QTabWidget*
     fun bg_QTabWidget_addTab_QWidget_X_const_QString_R(_self_ : QTabWidget*, widget : QWidget*, unnamed_arg_1 : CrystalString) : Int32
@@ -21306,6 +21357,7 @@ module Qt
     fun bg_QTabWidget_minimumSizeHint_(_self_ : QTabWidget*) : QSize
     fun bg_QTabWidget_heightForWidth_int(_self_ : QTabWidget*, width : Int32) : Int32
     fun bg_QTabWidget_hasHeightForWidth_(_self_ : QTabWidget*) : Bool
+    fun bg_QTabWidget_setCornerWidget_QWidget_X(_self_ : QTabWidget*, w : QWidget*) : Void
     fun bg_QTabWidget_setCornerWidget_QWidget_X_Qt__Corner(_self_ : QTabWidget*, w : QWidget*, corner : ::Qt::Corner) : Void
     fun bg_QTabWidget_cornerWidget_Qt__Corner(_self_ : QTabWidget*, corner : ::Qt::Corner) : QWidget*
     fun bg_QTabWidget_elideMode_(_self_ : QTabWidget*) : ::Qt::TextElideMode
@@ -21430,7 +21482,6 @@ module Qt
     fun bg_QRubberBand_metaObject_(_self_ : QRubberBand*) : QMetaObject*
     fun bg_QRubberBand_qt_metacast_const_char_X(_self_ : QRubberBand*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QRubberBand_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QRubberBand*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QRubberBand_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QRubberBand_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QRubberBand__CONSTRUCT_QRubberBand__Shape_QWidget_X(unnamed_arg_0 : ::Qt::RubberBand::Shape, unnamed_arg_1 : QWidget*) : QRubberBand*
     fun bg_QRubberBand_shape_(_self_ : QRubberBand*) : ::Qt::RubberBand::Shape
@@ -21539,7 +21590,6 @@ module Qt
     fun bg_QFrame_metaObject_(_self_ : QFrame*) : QMetaObject*
     fun bg_QFrame_qt_metacast_const_char_X(_self_ : QFrame*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QFrame_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QFrame*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QFrame_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QFrame_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QFrame__CONSTRUCT_QWidget_X(parent : QWidget*) : QFrame*
     fun bg_QFrame__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, f : ::Qt::WindowFlags) : QFrame*
@@ -22071,7 +22121,6 @@ module Qt
     fun bg_QAbstractItemDelegate_metaObject_(_self_ : QAbstractItemDelegate*) : QMetaObject*
     fun bg_QAbstractItemDelegate_qt_metacast_const_char_X(_self_ : QAbstractItemDelegate*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractItemDelegate_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractItemDelegate*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractItemDelegate_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractItemDelegate_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractItemDelegate__CONSTRUCT_QObject_X(parent : QObject*) : QAbstractItemDelegate*
     fun bg_QAbstractItemDelegate_paint_QPainter_X_const_QStyleOptionViewItem_R_const_QModelIndex_R(_self_ : QAbstractItemDelegate*, painter : QPainter*, option : QStyleOptionViewItem*, index : QModelIndex*) : Void
@@ -22119,7 +22168,6 @@ module Qt
     fun bg_QAbstractScrollArea_metaObject_(_self_ : QAbstractScrollArea*) : QMetaObject*
     fun bg_QAbstractScrollArea_qt_metacast_const_char_X(_self_ : QAbstractScrollArea*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractScrollArea_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractScrollArea*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractScrollArea_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractScrollArea_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractScrollArea__CONSTRUCT_QWidget_X(parent : QWidget*) : QAbstractScrollArea*
     fun bg_QAbstractScrollArea_verticalScrollBarPolicy_(_self_ : QAbstractScrollArea*) : ::Qt::ScrollBarPolicy
@@ -22250,7 +22298,6 @@ module Qt
     fun bg_QAbstractItemView_metaObject_(_self_ : QAbstractItemView*) : QMetaObject*
     fun bg_QAbstractItemView_qt_metacast_const_char_X(_self_ : QAbstractItemView*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAbstractItemView_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAbstractItemView*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAbstractItemView_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAbstractItemView_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAbstractItemView__CONSTRUCT_QWidget_X(parent : QWidget*) : QAbstractItemView*
     fun bg_QAbstractItemView_setModel_QAbstractItemModel_X(_self_ : QAbstractItemView*, model : QAbstractItemModel*) : Void
@@ -22515,7 +22562,6 @@ module Qt
     fun bg_QAction_metaObject_(_self_ : QAction*) : QMetaObject*
     fun bg_QAction_qt_metacast_const_char_X(_self_ : QAction*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QAction_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QAction*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QAction_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QAction_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QAction__CONSTRUCT_QObject_X(parent : QObject*) : QAction*
     fun bg_QAction__CONSTRUCT_const_QString_R_QObject_X(text : CrystalString, parent : QObject*) : QAction*
@@ -22606,7 +22652,6 @@ module Qt
     fun bg_QActionGroup_metaObject_(_self_ : QActionGroup*) : QMetaObject*
     fun bg_QActionGroup_qt_metacast_const_char_X(_self_ : QActionGroup*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QActionGroup_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QActionGroup*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QActionGroup_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QActionGroup_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QActionGroup__CONSTRUCT_QObject_X(parent : QObject*) : QActionGroup*
     fun bg_QActionGroup_addAction_QAction_X(_self_ : QActionGroup*, a : QAction*) : QAction*
@@ -22648,7 +22693,6 @@ module Qt
     fun bg_QApplication_metaObject_(_self_ : QApplication*) : QMetaObject*
     fun bg_QApplication_qt_metacast_const_char_X(_self_ : QApplication*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QApplication_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QApplication*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QApplication_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QApplication_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QApplication__CONSTRUCT_int_R_char_XX_int(argc : Int32*, argv : UInt8**, unnamed_arg_2 : Int32) : QApplication*
     fun bg_QApplication_style_STATIC_() : QStyle*
@@ -22694,6 +22738,7 @@ module Qt
     fun bg_QApplication_setStartDragDistance_STATIC_int(l : Int32) : Void
     fun bg_QApplication_startDragDistance_STATIC_() : Int32
     fun bg_QApplication_isEffectEnabled_STATIC_Qt__UIEffect(unnamed_arg_0 : ::Qt::UIEffect) : Bool
+    fun bg_QApplication_setEffectEnabled_STATIC_Qt__UIEffect(unnamed_arg_0 : ::Qt::UIEffect) : Void
     fun bg_QApplication_setEffectEnabled_STATIC_Qt__UIEffect_bool(unnamed_arg_0 : ::Qt::UIEffect, enable : Bool) : Void
     fun bg_QApplication_exec_STATIC_() : Int32
     fun bg_QApplication_notify_QObject_X_QEvent_X(_self_ : QApplication*, unnamed_arg_0 : QObject*, unnamed_arg_1 : QEvent*) : Bool
@@ -22747,16 +22792,16 @@ module Qt
     fun bg_QLayoutItem__OPERATOR_assign_const_QLayoutItem_R(_self_ : QLayoutItem*, unnamed_arg_0 : QLayoutItem*) : QLayoutItem*
     fun bg_QLayoutItem_align_GETTER_(_self_ : QLayoutItem*) : ::Qt::Alignment
     fun bg_QLayoutItem_align_SETTER_Qt__Alignment(_self_ : QLayoutItem*, align : ::Qt::Alignment) : Void
-    fun bg_QLayoutItem_CAST_SpacerItem_(_self_ : QLayoutItem*) : QSpacerItem*
-    fun bg_QLayoutItem_CAST_WidgetItem_(_self_ : QLayoutItem*) : QWidgetItem*
-    fun bg_QLayoutItem_CAST_WidgetItemV2_(_self_ : QLayoutItem*) : QWidgetItemV2*
-    fun bg_QLayoutItem_CAST_Layout_(_self_ : QLayoutItem*) : QLayout*
-    fun bg_QLayoutItem_CAST_GridLayout_(_self_ : QLayoutItem*) : QGridLayout*
-    fun bg_QLayoutItem_CAST_BoxLayout_(_self_ : QLayoutItem*) : QBoxLayout*
-    fun bg_QLayoutItem_CAST_HBoxLayout_(_self_ : QLayoutItem*) : QHBoxLayout*
-    fun bg_QLayoutItem_CAST_VBoxLayout_(_self_ : QLayoutItem*) : QVBoxLayout*
-    fun bg_QLayoutItem_CAST_FormLayout_(_self_ : QLayoutItem*) : QFormLayout*
-    fun bg_QLayoutItem_CAST_StackedLayout_(_self_ : QLayoutItem*) : QStackedLayout*
+    fun bg_QLayoutItem_CAST_QSpacerItem_(_self_ : QLayoutItem*) : QSpacerItem*
+    fun bg_QLayoutItem_CAST_QWidgetItem_(_self_ : QLayoutItem*) : QWidgetItem*
+    fun bg_QLayoutItem_CAST_QWidgetItemV2_(_self_ : QLayoutItem*) : QWidgetItemV2*
+    fun bg_QLayoutItem_CAST_QLayout_(_self_ : QLayoutItem*) : QLayout*
+    fun bg_QLayoutItem_CAST_QGridLayout_(_self_ : QLayoutItem*) : QGridLayout*
+    fun bg_QLayoutItem_CAST_QBoxLayout_(_self_ : QLayoutItem*) : QBoxLayout*
+    fun bg_QLayoutItem_CAST_QHBoxLayout_(_self_ : QLayoutItem*) : QHBoxLayout*
+    fun bg_QLayoutItem_CAST_QVBoxLayout_(_self_ : QLayoutItem*) : QVBoxLayout*
+    fun bg_QLayoutItem_CAST_QFormLayout_(_self_ : QLayoutItem*) : QFormLayout*
+    fun bg_QLayoutItem_CAST_QStackedLayout_(_self_ : QLayoutItem*) : QStackedLayout*
     fun bg_QLayoutItem_DISCOVER_int_void(_self_ : QLayoutItem*, bg_class : Int32*, bg_crystal : Void**) : Void*
     fun bg_BgInherit_QLayoutItem_JUMPTABLE_BgJumptable_QLayoutItem_R(_self_ : QLayoutItem*, table : BgJumptable_QLayoutItem*) : Void
     fun bg_QLayoutItem_hasHeightForWidth_SUPER_(_self_ : QLayoutItem*) : Bool
@@ -22873,7 +22918,6 @@ module Qt
     fun bg_QLayout_metaObject_(_self_ : QLayout*) : QMetaObject*
     fun bg_QLayout_qt_metacast_const_char_X(_self_ : QLayout*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QLayout_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QLayout*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QLayout_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QLayout_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QLayout__CONSTRUCT_QWidget_X(parent : QWidget*) : QLayout*
     fun bg_QLayout__CONSTRUCT_() : QLayout*
@@ -22929,7 +22973,7 @@ module Qt
     fun bg_QLayout_alignmentRect_const_QRect_R(_self_ : QLayout*, unnamed_arg_0 : QRect) : QRect
     fun bg_QLayout__CONSTRUCT_QLayoutPrivate_R_QLayout_X_QWidget_X(d : QLayoutPrivate*, unnamed_arg_1 : QLayout*, unnamed_arg_2 : QWidget*) : QLayout*
     fun bg_QLayout_staticMetaObject_STATIC_GETTER_() : QMetaObject*
-    fun bg_QLayout_AS_LayoutItem_(_self_ : QLayout*) : QLayoutItem*
+    fun bg_QLayout_AS_QLayoutItem_(_self_ : QLayout*) : QLayoutItem*
     fun bg_QObject_event_QEvent_X(_self_ : QLayout*, event : QEvent*) : Bool
     fun bg_QObject_eventFilter_QObject_X_QEvent_X(_self_ : QLayout*, watched : QObject*, event : QEvent*) : Bool
     fun bg_QObject_timerEvent_QTimerEvent_X(_self_ : QLayout*, event : QTimerEvent*) : Void
@@ -22971,7 +23015,6 @@ module Qt
     fun bg_QGridLayout_metaObject_(_self_ : QGridLayout*) : QMetaObject*
     fun bg_QGridLayout_qt_metacast_const_char_X(_self_ : QGridLayout*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGridLayout_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGridLayout*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGridLayout_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGridLayout_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGridLayout__CONSTRUCT_QWidget_X(parent : QWidget*) : QGridLayout*
     fun bg_QGridLayout__CONSTRUCT_() : QGridLayout*
@@ -23034,6 +23077,8 @@ module Qt
     fun bg_QObject_customEvent_QEvent_X(_self_ : QGridLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_const_QMetaMethod_R(_self_ : QGridLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_const_QMetaMethod_R(_self_ : QGridLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_widget_(_self_ : QGridLayout*) : QWidget*
+    fun bg_QLayout_spacerItem_(_self_ : QGridLayout*) : QSpacerItem*
     fun bg_QGridLayout_sizeHint_SUPER_(_self_ : QGridLayout*) : QSize
     fun bg_QGridLayout_minimumSize_SUPER_(_self_ : QGridLayout*) : QSize
     fun bg_QGridLayout_maximumSize_SUPER_(_self_ : QGridLayout*) : QSize
@@ -23059,12 +23104,13 @@ module Qt
     fun bg_QObject_customEvent_SUPER_QEvent_X(_self_ : QGridLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_SUPER_const_QMetaMethod_R(_self_ : QGridLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(_self_ : QGridLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_widget_SUPER_(_self_ : QGridLayout*) : QWidget*
+    fun bg_QLayout_spacerItem_SUPER_(_self_ : QGridLayout*) : QSpacerItem*
     fun bg_BgInherit_QGridLayout_JUMPTABLE_BgJumptable_QGridLayout_R(_self_ : QGridLayout*, table : BgJumptable_QGridLayout*) : Void
     fun bg_BgInherit_QGridLayout_SET_META_BindgenQtMetaObject(_self_ : QGridLayout*, meta : Void*) : Void
     fun bg_QBoxLayout_metaObject_(_self_ : QBoxLayout*) : QMetaObject*
     fun bg_QBoxLayout_qt_metacast_const_char_X(_self_ : QBoxLayout*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QBoxLayout_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QBoxLayout*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QBoxLayout_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QBoxLayout_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QBoxLayout__CONSTRUCT_QBoxLayout__Direction_QWidget_X(unnamed_arg_0 : ::Qt::BoxLayout::Direction, parent : QWidget*) : QBoxLayout*
     fun bg_QBoxLayout_direction_(_self_ : QBoxLayout*) : ::Qt::BoxLayout::Direction
@@ -23115,6 +23161,8 @@ module Qt
     fun bg_QObject_customEvent_QEvent_X(_self_ : QBoxLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_const_QMetaMethod_R(_self_ : QBoxLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_const_QMetaMethod_R(_self_ : QBoxLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_widget_(_self_ : QBoxLayout*) : QWidget*
+    fun bg_QLayout_spacerItem_(_self_ : QBoxLayout*) : QSpacerItem*
     fun bg_QBoxLayout_DISCOVER_int_void(_self_ : QBoxLayout*, bg_class : Int32*, bg_crystal : Void**) : Void*
     fun bg_BgInherit_QBoxLayout_JUMPTABLE_BgJumptable_QBoxLayout_R(_self_ : QBoxLayout*, table : BgJumptable_QBoxLayout*) : Void
     fun bg_BgInherit_QBoxLayout_SET_META_BindgenQtMetaObject(_self_ : QBoxLayout*, meta : Void*) : Void
@@ -23143,10 +23191,11 @@ module Qt
     fun bg_QObject_customEvent_SUPER_QEvent_X(_self_ : QBoxLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_SUPER_const_QMetaMethod_R(_self_ : QBoxLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(_self_ : QBoxLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_widget_SUPER_(_self_ : QBoxLayout*) : QWidget*
+    fun bg_QLayout_spacerItem_SUPER_(_self_ : QBoxLayout*) : QSpacerItem*
     fun bg_QHBoxLayout_metaObject_(_self_ : QHBoxLayout*) : QMetaObject*
     fun bg_QHBoxLayout_qt_metacast_const_char_X(_self_ : QHBoxLayout*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QHBoxLayout_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QHBoxLayout*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QHBoxLayout_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QHBoxLayout_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QHBoxLayout__CONSTRUCT_() : QHBoxLayout*
     fun bg_QHBoxLayout__CONSTRUCT_QWidget_X(parent : QWidget*) : QHBoxLayout*
@@ -23176,6 +23225,8 @@ module Qt
     fun bg_QObject_customEvent_QEvent_X(_self_ : QHBoxLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_const_QMetaMethod_R(_self_ : QHBoxLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_const_QMetaMethod_R(_self_ : QHBoxLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_widget_(_self_ : QHBoxLayout*) : QWidget*
+    fun bg_QLayout_spacerItem_(_self_ : QHBoxLayout*) : QSpacerItem*
     fun bg_QBoxLayout_addItem_SUPER_QLayoutItem_X(_self_ : QHBoxLayout*, item : QLayoutItem*) : Void
     fun bg_QBoxLayout_sizeHint_SUPER_(_self_ : QHBoxLayout*) : QSize
     fun bg_QBoxLayout_minimumSize_SUPER_(_self_ : QHBoxLayout*) : QSize
@@ -23201,12 +23252,13 @@ module Qt
     fun bg_QObject_customEvent_SUPER_QEvent_X(_self_ : QHBoxLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_SUPER_const_QMetaMethod_R(_self_ : QHBoxLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(_self_ : QHBoxLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_widget_SUPER_(_self_ : QHBoxLayout*) : QWidget*
+    fun bg_QLayout_spacerItem_SUPER_(_self_ : QHBoxLayout*) : QSpacerItem*
     fun bg_BgInherit_QHBoxLayout_JUMPTABLE_BgJumptable_QHBoxLayout_R(_self_ : QHBoxLayout*, table : BgJumptable_QHBoxLayout*) : Void
     fun bg_BgInherit_QHBoxLayout_SET_META_BindgenQtMetaObject(_self_ : QHBoxLayout*, meta : Void*) : Void
     fun bg_QVBoxLayout_metaObject_(_self_ : QVBoxLayout*) : QMetaObject*
     fun bg_QVBoxLayout_qt_metacast_const_char_X(_self_ : QVBoxLayout*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QVBoxLayout_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QVBoxLayout*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QVBoxLayout_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QVBoxLayout_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QVBoxLayout__CONSTRUCT_() : QVBoxLayout*
     fun bg_QVBoxLayout__CONSTRUCT_QWidget_X(parent : QWidget*) : QVBoxLayout*
@@ -23236,6 +23288,8 @@ module Qt
     fun bg_QObject_customEvent_QEvent_X(_self_ : QVBoxLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_const_QMetaMethod_R(_self_ : QVBoxLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_const_QMetaMethod_R(_self_ : QVBoxLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_widget_(_self_ : QVBoxLayout*) : QWidget*
+    fun bg_QLayout_spacerItem_(_self_ : QVBoxLayout*) : QSpacerItem*
     fun bg_QBoxLayout_addItem_SUPER_QLayoutItem_X(_self_ : QVBoxLayout*, item : QLayoutItem*) : Void
     fun bg_QBoxLayout_sizeHint_SUPER_(_self_ : QVBoxLayout*) : QSize
     fun bg_QBoxLayout_minimumSize_SUPER_(_self_ : QVBoxLayout*) : QSize
@@ -23261,12 +23315,13 @@ module Qt
     fun bg_QObject_customEvent_SUPER_QEvent_X(_self_ : QVBoxLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_SUPER_const_QMetaMethod_R(_self_ : QVBoxLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(_self_ : QVBoxLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_widget_SUPER_(_self_ : QVBoxLayout*) : QWidget*
+    fun bg_QLayout_spacerItem_SUPER_(_self_ : QVBoxLayout*) : QSpacerItem*
     fun bg_BgInherit_QVBoxLayout_JUMPTABLE_BgJumptable_QVBoxLayout_R(_self_ : QVBoxLayout*, table : BgJumptable_QVBoxLayout*) : Void
     fun bg_BgInherit_QVBoxLayout_SET_META_BindgenQtMetaObject(_self_ : QVBoxLayout*, meta : Void*) : Void
     fun bg_QButtonGroup_metaObject_(_self_ : QButtonGroup*) : QMetaObject*
     fun bg_QButtonGroup_qt_metacast_const_char_X(_self_ : QButtonGroup*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QButtonGroup_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QButtonGroup*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QButtonGroup_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QButtonGroup_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QButtonGroup__CONSTRUCT_QObject_X(parent : QObject*) : QButtonGroup*
     fun bg_QButtonGroup_setExclusive_bool(_self_ : QButtonGroup*, unnamed_arg_0 : Bool) : Void
@@ -23315,7 +23370,6 @@ module Qt
     fun bg_QCalendarWidget_metaObject_(_self_ : QCalendarWidget*) : QMetaObject*
     fun bg_QCalendarWidget_qt_metacast_const_char_X(_self_ : QCalendarWidget*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QCalendarWidget_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QCalendarWidget*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QCalendarWidget_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QCalendarWidget_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QCalendarWidget__CONSTRUCT_QWidget_X(parent : QWidget*) : QCalendarWidget*
     fun bg_QCalendarWidget_sizeHint_(_self_ : QCalendarWidget*) : QSize
@@ -23469,7 +23523,6 @@ module Qt
     fun bg_QCheckBox_metaObject_(_self_ : QCheckBox*) : QMetaObject*
     fun bg_QCheckBox_qt_metacast_const_char_X(_self_ : QCheckBox*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QCheckBox_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QCheckBox*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QCheckBox_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QCheckBox_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QCheckBox__CONSTRUCT_QWidget_X(parent : QWidget*) : QCheckBox*
     fun bg_QCheckBox__CONSTRUCT_const_QString_R_QWidget_X(text : CrystalString, parent : QWidget*) : QCheckBox*
@@ -23584,7 +23637,6 @@ module Qt
     fun bg_QDialog_metaObject_(_self_ : QDialog*) : QMetaObject*
     fun bg_QDialog_qt_metacast_const_char_X(_self_ : QDialog*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QDialog_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QDialog*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QDialog_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QDialog_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QDialog__CONSTRUCT_QWidget_X(parent : QWidget*) : QDialog*
     fun bg_QDialog__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, f : ::Qt::WindowFlags) : QDialog*
@@ -23711,13 +23763,13 @@ module Qt
     fun bg_QColorDialog_metaObject_(_self_ : QColorDialog*) : QMetaObject*
     fun bg_QColorDialog_qt_metacast_const_char_X(_self_ : QColorDialog*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QColorDialog_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QColorDialog*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QColorDialog_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QColorDialog_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QColorDialog__CONSTRUCT_QWidget_X(parent : QWidget*) : QColorDialog*
     fun bg_QColorDialog__CONSTRUCT_const_QColor_R_QWidget_X(initial : QColor*, parent : QWidget*) : QColorDialog*
     fun bg_QColorDialog_setCurrentColor_const_QColor_R(_self_ : QColorDialog*, color : QColor*) : Void
     fun bg_QColorDialog_currentColor_(_self_ : QColorDialog*) : QColor*
     fun bg_QColorDialog_selectedColor_(_self_ : QColorDialog*) : QColor*
+    fun bg_QColorDialog_setOption_QColorDialog__ColorDialogOption(_self_ : QColorDialog*, option : ::Qt::ColorDialog::Option) : Void
     fun bg_QColorDialog_setOption_QColorDialog__ColorDialogOption_bool(_self_ : QColorDialog*, option : ::Qt::ColorDialog::Option, on : Bool) : Void
     fun bg_QColorDialog_testOption_QColorDialog__ColorDialogOption(_self_ : QColorDialog*, option : ::Qt::ColorDialog::Option) : Bool
     fun bg_QColorDialog_setOptions_QColorDialog__ColorDialogOptions(_self_ : QColorDialog*, options : ::Qt::ColorDialog::Options) : Void
@@ -23844,7 +23896,6 @@ module Qt
     fun bg_QColumnView_metaObject_(_self_ : QColumnView*) : QMetaObject*
     fun bg_QColumnView_qt_metacast_const_char_X(_self_ : QColumnView*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QColumnView_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QColumnView*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QColumnView_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QColumnView_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QColumnView_updatePreviewWidget_const_QModelIndex_R(_self_ : QColumnView*, index : QModelIndex*) : Void
     fun bg_QColumnView__CONSTRUCT_QWidget_X(parent : QWidget*) : QColumnView*
@@ -24042,7 +24093,6 @@ module Qt
     fun bg_QComboBox_metaObject_(_self_ : QComboBox*) : QMetaObject*
     fun bg_QComboBox_qt_metacast_const_char_X(_self_ : QComboBox*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QComboBox_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QComboBox*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QComboBox_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QComboBox_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QComboBox__CONSTRUCT_QWidget_X(parent : QWidget*) : QComboBox*
     fun bg_QComboBox_maxVisibleItems_(_self_ : QComboBox*) : Int32
@@ -24232,7 +24282,6 @@ module Qt
     fun bg_QPushButton_metaObject_(_self_ : QPushButton*) : QMetaObject*
     fun bg_QPushButton_qt_metacast_const_char_X(_self_ : QPushButton*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QPushButton_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QPushButton*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QPushButton_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QPushButton_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QPushButton__CONSTRUCT_QWidget_X(parent : QWidget*) : QPushButton*
     fun bg_QPushButton__CONSTRUCT_const_QString_R_QWidget_X(text : CrystalString, parent : QWidget*) : QPushButton*
@@ -24353,7 +24402,6 @@ module Qt
     fun bg_QCommandLinkButton_metaObject_(_self_ : QCommandLinkButton*) : QMetaObject*
     fun bg_QCommandLinkButton_qt_metacast_const_char_X(_self_ : QCommandLinkButton*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QCommandLinkButton_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QCommandLinkButton*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QCommandLinkButton_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QCommandLinkButton_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QCommandLinkButton__CONSTRUCT_QWidget_X(parent : QWidget*) : QCommandLinkButton*
     fun bg_QCommandLinkButton__CONSTRUCT_const_QString_R_QWidget_X(text : CrystalString, parent : QWidget*) : QCommandLinkButton*
@@ -24464,7 +24512,6 @@ module Qt
     fun bg_QCommonStyle_metaObject_(_self_ : QCommonStyle*) : QMetaObject*
     fun bg_QCommonStyle_qt_metacast_const_char_X(_self_ : QCommonStyle*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QCommonStyle_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QCommonStyle*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QCommonStyle_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QCommonStyle_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QCommonStyle__CONSTRUCT_() : QCommonStyle*
     fun bg_QCommonStyle_drawPrimitive_QStyle__PrimitiveElement_const_QStyleOption_X_QPainter_X_const_QWidget_X(_self_ : QCommonStyle*, pe : ::Qt::Style::PrimitiveElement, opt : QStyleOption*, p : QPainter*, w : QWidget*) : Void
@@ -24535,7 +24582,6 @@ module Qt
     fun bg_QCompleter_metaObject_(_self_ : QCompleter*) : QMetaObject*
     fun bg_QCompleter_qt_metacast_const_char_X(_self_ : QCompleter*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QCompleter_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QCompleter*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QCompleter_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QCompleter_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QCompleter__CONSTRUCT_QObject_X(parent : QObject*) : QCompleter*
     fun bg_QCompleter__CONSTRUCT_QAbstractItemModel_X_QObject_X(model : QAbstractItemModel*, parent : QObject*) : QCompleter*
@@ -24604,7 +24650,6 @@ module Qt
     fun bg_QDataWidgetMapper_metaObject_(_self_ : QDataWidgetMapper*) : QMetaObject*
     fun bg_QDataWidgetMapper_qt_metacast_const_char_X(_self_ : QDataWidgetMapper*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QDataWidgetMapper_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QDataWidgetMapper*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QDataWidgetMapper_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QDataWidgetMapper_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QDataWidgetMapper__CONSTRUCT_QObject_X(parent : QObject*) : QDataWidgetMapper*
     fun bg_QDataWidgetMapper_setModel_QAbstractItemModel_X(_self_ : QDataWidgetMapper*, model : QAbstractItemModel*) : Void
@@ -24656,7 +24701,6 @@ module Qt
     fun bg_QDateTimeEdit_metaObject_(_self_ : QDateTimeEdit*) : QMetaObject*
     fun bg_QDateTimeEdit_qt_metacast_const_char_X(_self_ : QDateTimeEdit*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QDateTimeEdit_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QDateTimeEdit*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QDateTimeEdit_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QDateTimeEdit_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QDateTimeEdit__CONSTRUCT_QWidget_X(parent : QWidget*) : QDateTimeEdit*
     fun bg_QDateTimeEdit__CONSTRUCT_const_QDateTime_R_QWidget_X(dt : QDateTime*, parent : QWidget*) : QDateTimeEdit*
@@ -24830,7 +24874,6 @@ module Qt
     fun bg_QTimeEdit_metaObject_(_self_ : QTimeEdit*) : QMetaObject*
     fun bg_QTimeEdit_qt_metacast_const_char_X(_self_ : QTimeEdit*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTimeEdit_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTimeEdit*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTimeEdit_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTimeEdit_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTimeEdit__CONSTRUCT_QWidget_X(parent : QWidget*) : QTimeEdit*
     fun bg_QTimeEdit__CONSTRUCT_const_QTime_R_QWidget_X(time : QTime*, parent : QWidget*) : QTimeEdit*
@@ -24948,7 +24991,6 @@ module Qt
     fun bg_QDateEdit_metaObject_(_self_ : QDateEdit*) : QMetaObject*
     fun bg_QDateEdit_qt_metacast_const_char_X(_self_ : QDateEdit*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QDateEdit_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QDateEdit*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QDateEdit_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QDateEdit_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QDateEdit__CONSTRUCT_QWidget_X(parent : QWidget*) : QDateEdit*
     fun bg_QDateEdit__CONSTRUCT_const_QDate_R_QWidget_X(date : QDate*, parent : QWidget*) : QDateEdit*
@@ -25066,7 +25108,6 @@ module Qt
     fun bg_QDesktopWidget_metaObject_(_self_ : QDesktopWidget*) : QMetaObject*
     fun bg_QDesktopWidget_qt_metacast_const_char_X(_self_ : QDesktopWidget*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QDesktopWidget_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QDesktopWidget*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QDesktopWidget_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QDesktopWidget_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QDesktopWidget__CONSTRUCT_() : QDesktopWidget*
     fun bg_QDesktopWidget_screenNumber_const_QWidget_X(_self_ : QDesktopWidget*, widget : QWidget*) : Int32
@@ -25170,7 +25211,6 @@ module Qt
     fun bg_QDial_metaObject_(_self_ : QDial*) : QMetaObject*
     fun bg_QDial_qt_metacast_const_char_X(_self_ : QDial*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QDial_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QDial*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QDial_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QDial_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QDial__CONSTRUCT_QWidget_X(parent : QWidget*) : QDial*
     fun bg_QDial_wrapping_(_self_ : QDial*) : Bool
@@ -25281,7 +25321,6 @@ module Qt
     fun bg_QDialogButtonBox_metaObject_(_self_ : QDialogButtonBox*) : QMetaObject*
     fun bg_QDialogButtonBox_qt_metacast_const_char_X(_self_ : QDialogButtonBox*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QDialogButtonBox_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QDialogButtonBox*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QDialogButtonBox_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QDialogButtonBox_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QDialogButtonBox__CONSTRUCT_QWidget_X(parent : QWidget*) : QDialogButtonBox*
     fun bg_QDialogButtonBox__CONSTRUCT_Qt__Orientation_QWidget_X(orientation : ::Qt::Orientation, parent : QWidget*) : QDialogButtonBox*
@@ -25418,7 +25457,6 @@ module Qt
     fun bg_QDockWidget_metaObject_(_self_ : QDockWidget*) : QMetaObject*
     fun bg_QDockWidget_qt_metacast_const_char_X(_self_ : QDockWidget*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QDockWidget_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QDockWidget*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QDockWidget_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QDockWidget_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QDockWidget__CONSTRUCT_const_QString_R_QWidget_X(title : CrystalString, parent : QWidget*) : QDockWidget*
     fun bg_QDockWidget__CONSTRUCT_const_QString_R_QWidget_X_Qt__WindowFlags(title : CrystalString, parent : QWidget*, flags : ::Qt::WindowFlags) : QDockWidget*
@@ -25545,7 +25583,6 @@ module Qt
     fun bg_QErrorMessage_metaObject_(_self_ : QErrorMessage*) : QMetaObject*
     fun bg_QErrorMessage_qt_metacast_const_char_X(_self_ : QErrorMessage*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QErrorMessage_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QErrorMessage*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QErrorMessage_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QErrorMessage_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QErrorMessage__CONSTRUCT_QWidget_X(parent : QWidget*) : QErrorMessage*
     fun bg_QErrorMessage_qtHandler_STATIC_() : QErrorMessage*
@@ -25659,7 +25696,6 @@ module Qt
     fun bg_QFileDialog_metaObject_(_self_ : QFileDialog*) : QMetaObject*
     fun bg_QFileDialog_qt_metacast_const_char_X(_self_ : QFileDialog*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QFileDialog_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QFileDialog*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QFileDialog_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QFileDialog_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QFileDialog__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, f : ::Qt::WindowFlags) : QFileDialog*
     fun bg_QFileDialog__CONSTRUCT_QWidget_X(parent : QWidget*) : QFileDialog*
@@ -25710,6 +25746,7 @@ module Qt
     fun bg_QFileDialog_supportedSchemes_(_self_ : QFileDialog*) : ContainerQListQString*
     fun bg_QFileDialog_setProxyModel_QAbstractProxyModel_X(_self_ : QFileDialog*, model : QAbstractProxyModel*) : Void
     fun bg_QFileDialog_proxyModel_(_self_ : QFileDialog*) : QAbstractProxyModel*
+    fun bg_QFileDialog_setOption_QFileDialog__Option(_self_ : QFileDialog*, option : ::Qt::FileDialog::Option) : Void
     fun bg_QFileDialog_setOption_QFileDialog__Option_bool(_self_ : QFileDialog*, option : ::Qt::FileDialog::Option, on : Bool) : Void
     fun bg_QFileDialog_testOption_QFileDialog__Option(_self_ : QFileDialog*, option : ::Qt::FileDialog::Option) : Bool
     fun bg_QFileDialog_setOptions_QFileDialog__Options(_self_ : QFileDialog*, options : ::Qt::FileDialog::Options) : Void
@@ -25887,7 +25924,6 @@ module Qt
     fun bg_QFileSystemModel_metaObject_(_self_ : QFileSystemModel*) : QMetaObject*
     fun bg_QFileSystemModel_qt_metacast_const_char_X(_self_ : QFileSystemModel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QFileSystemModel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QFileSystemModel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QFileSystemModel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QFileSystemModel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QFileSystemModel_rootPathChanged_const_QString_R(_self_ : QFileSystemModel*, new_path : CrystalString) : Void
     fun bg_QFileSystemModel_fileRenamed_const_QString_R_const_QString_R_const_QString_R(_self_ : QFileSystemModel*, path : CrystalString, old_name : CrystalString, new_name : CrystalString) : Void
@@ -25932,6 +25968,7 @@ module Qt
     fun bg_QFileSystemModel_nameFilterDisables_(_self_ : QFileSystemModel*) : Bool
     fun bg_QFileSystemModel_setNameFilters_const_QStringList_R(_self_ : QFileSystemModel*, filters : ContainerQListQString*) : Void
     fun bg_QFileSystemModel_nameFilters_(_self_ : QFileSystemModel*) : ContainerQListQString*
+    fun bg_QFileSystemModel_setOption_QFileSystemModel__Option(_self_ : QFileSystemModel*, option : ::Qt::FileSystemModel::Option) : Void
     fun bg_QFileSystemModel_setOption_QFileSystemModel__Option_bool(_self_ : QFileSystemModel*, option : ::Qt::FileSystemModel::Option, on : Bool) : Void
     fun bg_QFileSystemModel_testOption_QFileSystemModel__Option(_self_ : QFileSystemModel*, option : ::Qt::FileSystemModel::Option) : Bool
     fun bg_QFileSystemModel_setOptions_QFileSystemModel__Options(_self_ : QFileSystemModel*, options : ::Qt::FileSystemModel::Options) : Void
@@ -26028,7 +26065,6 @@ module Qt
     fun bg_QFocusFrame_metaObject_(_self_ : QFocusFrame*) : QMetaObject*
     fun bg_QFocusFrame_qt_metacast_const_char_X(_self_ : QFocusFrame*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QFocusFrame_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QFocusFrame*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QFocusFrame_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QFocusFrame_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QFocusFrame__CONSTRUCT_QWidget_X(parent : QWidget*) : QFocusFrame*
     fun bg_QFocusFrame_setWidget_QWidget_X(_self_ : QFocusFrame*, widget : QWidget*) : Void
@@ -26132,7 +26168,6 @@ module Qt
     fun bg_QFontComboBox_metaObject_(_self_ : QFontComboBox*) : QMetaObject*
     fun bg_QFontComboBox_qt_metacast_const_char_X(_self_ : QFontComboBox*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QFontComboBox_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QFontComboBox*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QFontComboBox_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QFontComboBox_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QFontComboBox__CONSTRUCT_QWidget_X(parent : QWidget*) : QFontComboBox*
     fun bg_QFontComboBox_setWritingSystem_QFontDatabase__WritingSystem(_self_ : QFontComboBox*, unnamed_arg_0 : ::Qt::FontDatabase::WritingSystem) : Void
@@ -26245,13 +26280,13 @@ module Qt
     fun bg_QFontDialog_metaObject_(_self_ : QFontDialog*) : QMetaObject*
     fun bg_QFontDialog_qt_metacast_const_char_X(_self_ : QFontDialog*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QFontDialog_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QFontDialog*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QFontDialog_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QFontDialog_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QFontDialog__CONSTRUCT_QWidget_X(parent : QWidget*) : QFontDialog*
     fun bg_QFontDialog__CONSTRUCT_const_QFont_R_QWidget_X(initial : QFont*, parent : QWidget*) : QFontDialog*
     fun bg_QFontDialog_setCurrentFont_const_QFont_R(_self_ : QFontDialog*, font : QFont*) : Void
     fun bg_QFontDialog_currentFont_(_self_ : QFontDialog*) : QFont*
     fun bg_QFontDialog_selectedFont_(_self_ : QFontDialog*) : QFont*
+    fun bg_QFontDialog_setOption_QFontDialog__FontDialogOption(_self_ : QFontDialog*, option : ::Qt::FontDialog::Option) : Void
     fun bg_QFontDialog_setOption_QFontDialog__FontDialogOption_bool(_self_ : QFontDialog*, option : ::Qt::FontDialog::Option, on : Bool) : Void
     fun bg_QFontDialog_testOption_QFontDialog__FontDialogOption(_self_ : QFontDialog*, option : ::Qt::FontDialog::Option) : Bool
     fun bg_QFontDialog_setOptions_QFontDialog__FontDialogOptions(_self_ : QFontDialog*, options : ::Qt::FontDialog::Options) : Void
@@ -26373,7 +26408,6 @@ module Qt
     fun bg_QFormLayout_metaObject_(_self_ : QFormLayout*) : QMetaObject*
     fun bg_QFormLayout_qt_metacast_const_char_X(_self_ : QFormLayout*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QFormLayout_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QFormLayout*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QFormLayout_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QFormLayout_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QFormLayout__CONSTRUCT_QWidget_X(parent : QWidget*) : QFormLayout*
     fun bg_QFormLayout_setFieldGrowthPolicy_QFormLayout__FieldGrowthPolicy(_self_ : QFormLayout*, policy : ::Qt::FormLayout::FieldGrowthPolicy) : Void
@@ -26443,6 +26477,9 @@ module Qt
     fun bg_QObject_customEvent_QEvent_X(_self_ : QFormLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_const_QMetaMethod_R(_self_ : QFormLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_const_QMetaMethod_R(_self_ : QFormLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_minimumHeightForWidth_int(_self_ : QFormLayout*, unnamed_arg_0 : Int32) : Int32
+    fun bg_QLayout_widget_(_self_ : QFormLayout*) : QWidget*
+    fun bg_QLayout_spacerItem_(_self_ : QFormLayout*) : QSpacerItem*
     fun bg_QFormLayout_addItem_SUPER_QLayoutItem_X(_self_ : QFormLayout*, item : QLayoutItem*) : Void
     fun bg_QFormLayout_itemAt_SUPER_int(_self_ : QFormLayout*, index : Int32) : QLayoutItem*
     fun bg_QFormLayout_takeAt_SUPER_int(_self_ : QFormLayout*, index : Int32) : QLayoutItem*
@@ -26467,6 +26504,9 @@ module Qt
     fun bg_QObject_customEvent_SUPER_QEvent_X(_self_ : QFormLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_SUPER_const_QMetaMethod_R(_self_ : QFormLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(_self_ : QFormLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_minimumHeightForWidth_SUPER_int(_self_ : QFormLayout*, unnamed_arg_0 : Int32) : Int32
+    fun bg_QLayout_widget_SUPER_(_self_ : QFormLayout*) : QWidget*
+    fun bg_QLayout_spacerItem_SUPER_(_self_ : QFormLayout*) : QSpacerItem*
     fun bg_BgInherit_QFormLayout_JUMPTABLE_BgJumptable_QFormLayout_R(_self_ : QFormLayout*, table : BgJumptable_QFormLayout*) : Void
     fun bg_BgInherit_QFormLayout_SET_META_BindgenQtMetaObject(_self_ : QFormLayout*, meta : Void*) : Void
     fun bg_QFormLayout__TakeRowResult__CONSTRUCT_() : QFormLayout_TakeRowResult*
@@ -26479,7 +26519,6 @@ module Qt
     fun bg_QGesture_metaObject_(_self_ : QGesture*) : QMetaObject*
     fun bg_QGesture_qt_metacast_const_char_X(_self_ : QGesture*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGesture_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGesture*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGesture_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGesture_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGesture__CONSTRUCT_QObject_X(parent : QObject*) : QGesture*
     fun bg_QGesture_gestureType_(_self_ : QGesture*) : ::Qt::GestureType
@@ -26512,7 +26551,6 @@ module Qt
     fun bg_QPanGesture_metaObject_(_self_ : QPanGesture*) : QMetaObject*
     fun bg_QPanGesture_qt_metacast_const_char_X(_self_ : QPanGesture*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QPanGesture_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QPanGesture*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QPanGesture_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QPanGesture_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QPanGesture__CONSTRUCT_QObject_X(parent : QObject*) : QPanGesture*
     fun bg_QPanGesture_lastOffset_(_self_ : QPanGesture*) : QPointF
@@ -26542,7 +26580,6 @@ module Qt
     fun bg_QPinchGesture_metaObject_(_self_ : QPinchGesture*) : QMetaObject*
     fun bg_QPinchGesture_qt_metacast_const_char_X(_self_ : QPinchGesture*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QPinchGesture_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QPinchGesture*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QPinchGesture_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QPinchGesture_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QPinchGesture__CONSTRUCT_QObject_X(parent : QObject*) : QPinchGesture*
     fun bg_QPinchGesture_totalChangeFlags_(_self_ : QPinchGesture*) : ::Qt::PinchGesture::ChangeFlags
@@ -26587,7 +26624,6 @@ module Qt
     fun bg_QSwipeGesture_metaObject_(_self_ : QSwipeGesture*) : QMetaObject*
     fun bg_QSwipeGesture_qt_metacast_const_char_X(_self_ : QSwipeGesture*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSwipeGesture_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSwipeGesture*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSwipeGesture_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSwipeGesture_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSwipeGesture__CONSTRUCT_QObject_X(parent : QObject*) : QSwipeGesture*
     fun bg_QSwipeGesture_horizontalDirection_(_self_ : QSwipeGesture*) : ::Qt::SwipeGesture::SwipeDirection
@@ -26614,7 +26650,6 @@ module Qt
     fun bg_QTapGesture_metaObject_(_self_ : QTapGesture*) : QMetaObject*
     fun bg_QTapGesture_qt_metacast_const_char_X(_self_ : QTapGesture*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTapGesture_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTapGesture*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTapGesture_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTapGesture_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTapGesture__CONSTRUCT_QObject_X(parent : QObject*) : QTapGesture*
     fun bg_QTapGesture_position_(_self_ : QTapGesture*) : QPointF
@@ -26639,7 +26674,6 @@ module Qt
     fun bg_QTapAndHoldGesture_metaObject_(_self_ : QTapAndHoldGesture*) : QMetaObject*
     fun bg_QTapAndHoldGesture_qt_metacast_const_char_X(_self_ : QTapAndHoldGesture*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTapAndHoldGesture_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTapAndHoldGesture*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTapAndHoldGesture_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTapAndHoldGesture_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTapAndHoldGesture__CONSTRUCT_QObject_X(parent : QObject*) : QTapAndHoldGesture*
     fun bg_QTapAndHoldGesture_position_(_self_ : QTapAndHoldGesture*) : QPointF
@@ -26713,6 +26747,7 @@ module Qt
     fun bg_QGraphicsItem_group_(_self_ : QGraphicsItem*) : QGraphicsItemGroup*
     fun bg_QGraphicsItem_setGroup_QGraphicsItemGroup_X(_self_ : QGraphicsItem*, group : QGraphicsItemGroup*) : Void
     fun bg_QGraphicsItem_flags_(_self_ : QGraphicsItem*) : ::Qt::GraphicsItem::Flags
+    fun bg_QGraphicsItem_setFlag_QGraphicsItem__GraphicsItemFlag(_self_ : QGraphicsItem*, flag : ::Qt::GraphicsItem::Flag) : Void
     fun bg_QGraphicsItem_setFlag_QGraphicsItem__GraphicsItemFlag_bool(_self_ : QGraphicsItem*, flag : ::Qt::GraphicsItem::Flag, enabled : Bool) : Void
     fun bg_QGraphicsItem_setFlags_QGraphicsItem__GraphicsItemFlags(_self_ : QGraphicsItem*, flags : ::Qt::GraphicsItem::Flags) : Void
     fun bg_QGraphicsItem_cacheMode_(_self_ : QGraphicsItem*) : ::Qt::GraphicsItem::CacheMode
@@ -26782,6 +26817,7 @@ module Qt
     fun bg_QGraphicsItem_sceneTransform_(_self_ : QGraphicsItem*) : QTransform*
     fun bg_QGraphicsItem_deviceTransform_const_QTransform_R(_self_ : QGraphicsItem*, viewport_transform : QTransform*) : QTransform*
     fun bg_QGraphicsItem_itemTransform_const_QGraphicsItem_X_bool_X(_self_ : QGraphicsItem*, other : QGraphicsItem*, ok : Bool*) : QTransform*
+    fun bg_QGraphicsItem_setTransform_const_QTransform_R(_self_ : QGraphicsItem*, matrix : QTransform*) : Void
     fun bg_QGraphicsItem_setTransform_const_QTransform_R_bool(_self_ : QGraphicsItem*, matrix : QTransform*, combine : Bool) : Void
     fun bg_QGraphicsItem_resetTransform_(_self_ : QGraphicsItem*) : Void
     fun bg_QGraphicsItem_setRotation_qreal(_self_ : QGraphicsItem*, angle : Float64) : Void
@@ -26909,19 +26945,19 @@ module Qt
     fun bg_QGraphicsItem_addToIndex_(_self_ : QGraphicsItem*) : Void
     fun bg_QGraphicsItem_removeFromIndex_(_self_ : QGraphicsItem*) : Void
     fun bg_QGraphicsItem_prepareGeometryChange_(_self_ : QGraphicsItem*) : Void
-    fun bg_QGraphicsItem_CAST_GraphicsObject_(_self_ : QGraphicsItem*) : QGraphicsObject*
-    fun bg_QGraphicsItem_CAST_AbstractGraphicsShapeItem_(_self_ : QGraphicsItem*) : QAbstractGraphicsShapeItem*
-    fun bg_QGraphicsItem_CAST_GraphicsPathItem_(_self_ : QGraphicsItem*) : QGraphicsPathItem*
-    fun bg_QGraphicsItem_CAST_GraphicsRectItem_(_self_ : QGraphicsItem*) : QGraphicsRectItem*
-    fun bg_QGraphicsItem_CAST_GraphicsEllipseItem_(_self_ : QGraphicsItem*) : QGraphicsEllipseItem*
-    fun bg_QGraphicsItem_CAST_GraphicsPolygonItem_(_self_ : QGraphicsItem*) : QGraphicsPolygonItem*
-    fun bg_QGraphicsItem_CAST_GraphicsLineItem_(_self_ : QGraphicsItem*) : QGraphicsLineItem*
-    fun bg_QGraphicsItem_CAST_GraphicsPixmapItem_(_self_ : QGraphicsItem*) : QGraphicsPixmapItem*
-    fun bg_QGraphicsItem_CAST_GraphicsTextItem_(_self_ : QGraphicsItem*) : QGraphicsTextItem*
-    fun bg_QGraphicsItem_CAST_GraphicsSimpleTextItem_(_self_ : QGraphicsItem*) : QGraphicsSimpleTextItem*
-    fun bg_QGraphicsItem_CAST_GraphicsItemGroup_(_self_ : QGraphicsItem*) : QGraphicsItemGroup*
-    fun bg_QGraphicsItem_CAST_GraphicsWidget_(_self_ : QGraphicsItem*) : QGraphicsWidget*
-    fun bg_QGraphicsItem_CAST_GraphicsProxyWidget_(_self_ : QGraphicsItem*) : QGraphicsProxyWidget*
+    fun bg_QGraphicsItem_CAST_QGraphicsObject_(_self_ : QGraphicsItem*) : QGraphicsObject*
+    fun bg_QGraphicsItem_CAST_QAbstractGraphicsShapeItem_(_self_ : QGraphicsItem*) : QAbstractGraphicsShapeItem*
+    fun bg_QGraphicsItem_CAST_QGraphicsPathItem_(_self_ : QGraphicsItem*) : QGraphicsPathItem*
+    fun bg_QGraphicsItem_CAST_QGraphicsRectItem_(_self_ : QGraphicsItem*) : QGraphicsRectItem*
+    fun bg_QGraphicsItem_CAST_QGraphicsEllipseItem_(_self_ : QGraphicsItem*) : QGraphicsEllipseItem*
+    fun bg_QGraphicsItem_CAST_QGraphicsPolygonItem_(_self_ : QGraphicsItem*) : QGraphicsPolygonItem*
+    fun bg_QGraphicsItem_CAST_QGraphicsLineItem_(_self_ : QGraphicsItem*) : QGraphicsLineItem*
+    fun bg_QGraphicsItem_CAST_QGraphicsPixmapItem_(_self_ : QGraphicsItem*) : QGraphicsPixmapItem*
+    fun bg_QGraphicsItem_CAST_QGraphicsTextItem_(_self_ : QGraphicsItem*) : QGraphicsTextItem*
+    fun bg_QGraphicsItem_CAST_QGraphicsSimpleTextItem_(_self_ : QGraphicsItem*) : QGraphicsSimpleTextItem*
+    fun bg_QGraphicsItem_CAST_QGraphicsItemGroup_(_self_ : QGraphicsItem*) : QGraphicsItemGroup*
+    fun bg_QGraphicsItem_CAST_QGraphicsWidget_(_self_ : QGraphicsItem*) : QGraphicsWidget*
+    fun bg_QGraphicsItem_CAST_QGraphicsProxyWidget_(_self_ : QGraphicsItem*) : QGraphicsProxyWidget*
     fun bg_QGraphicsItem_DISCOVER_int_void(_self_ : QGraphicsItem*, bg_class : Int32*, bg_crystal : Void**) : Void*
     fun bg_BgInherit_QGraphicsItem_JUMPTABLE_BgJumptable_QGraphicsItem_R(_self_ : QGraphicsItem*, table : BgJumptable_QGraphicsItem*) : Void
     fun bg_QGraphicsItem_advance_SUPER_int(_self_ : QGraphicsItem*, phase : Int32) : Void
@@ -26960,7 +26996,6 @@ module Qt
     fun bg_QGraphicsObject_metaObject_(_self_ : QGraphicsObject*) : QMetaObject*
     fun bg_QGraphicsObject_qt_metacast_const_char_X(_self_ : QGraphicsObject*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsObject_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsObject*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsObject_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsObject_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsObject__CONSTRUCT_QGraphicsItem_X(parent : QGraphicsItem*) : QGraphicsObject*
     fun bg_QGraphicsObject_children_(_self_ : QGraphicsObject*) : ContainerQListQObjectX*
@@ -26983,7 +27018,7 @@ module Qt
     fun bg_QGraphicsObject__CONSTRUCT_QGraphicsItemPrivate_R_QGraphicsItem_X(dd : QGraphicsItemPrivate*, parent : QGraphicsItem*) : QGraphicsObject*
     fun bg_QGraphicsObject_event_QEvent_X(_self_ : QGraphicsObject*, event : QEvent*) : Bool
     fun bg_QGraphicsObject_staticMetaObject_STATIC_GETTER_() : QMetaObject*
-    fun bg_QGraphicsObject_AS_GraphicsItem_(_self_ : QGraphicsObject*) : QGraphicsItem*
+    fun bg_QGraphicsObject_AS_QGraphicsItem_(_self_ : QGraphicsObject*) : QGraphicsItem*
     fun bg_QObject_eventFilter_QObject_X_QEvent_X(_self_ : QGraphicsObject*, watched : QObject*, event : QEvent*) : Bool
     fun bg_QObject_timerEvent_QTimerEvent_X(_self_ : QGraphicsObject*, event : QTimerEvent*) : Void
     fun bg_QObject_childEvent_QChildEvent_X(_self_ : QGraphicsObject*, event : QChildEvent*) : Void
@@ -27007,6 +27042,7 @@ module Qt
     fun bg_QGraphicsObject_group_(_self_ : QGraphicsObject*) : QGraphicsItemGroup*
     fun bg_QGraphicsObject_setGroup_QGraphicsItemGroup_X(_self_ : QGraphicsObject*, group : QGraphicsItemGroup*) : Void
     fun bg_QGraphicsObject_flags_(_self_ : QGraphicsObject*) : ::Qt::GraphicsItem::Flags
+    fun bg_QGraphicsObject_setFlag_QGraphicsItem__GraphicsItemFlag(_self_ : QGraphicsObject*, flag : ::Qt::GraphicsItem::Flag) : Void
     fun bg_QGraphicsObject_setFlag_QGraphicsItem__GraphicsItemFlag_bool(_self_ : QGraphicsObject*, flag : ::Qt::GraphicsItem::Flag, enabled : Bool) : Void
     fun bg_QGraphicsObject_setFlags_QGraphicsItem__GraphicsItemFlags(_self_ : QGraphicsObject*, flags : ::Qt::GraphicsItem::Flags) : Void
     fun bg_QGraphicsObject_cacheMode_(_self_ : QGraphicsObject*) : ::Qt::GraphicsItem::CacheMode
@@ -27076,6 +27112,7 @@ module Qt
     fun bg_QGraphicsObject_sceneTransform_(_self_ : QGraphicsObject*) : QTransform*
     fun bg_QGraphicsObject_deviceTransform_const_QTransform_R(_self_ : QGraphicsObject*, viewport_transform : QTransform*) : QTransform*
     fun bg_QGraphicsObject_itemTransform_const_QGraphicsItem_X_bool_X(_self_ : QGraphicsObject*, other : QGraphicsItem*, ok : Bool*) : QTransform*
+    fun bg_QGraphicsObject_setTransform_const_QTransform_R(_self_ : QGraphicsObject*, matrix : QTransform*) : Void
     fun bg_QGraphicsObject_setTransform_const_QTransform_R_bool(_self_ : QGraphicsObject*, matrix : QTransform*, combine : Bool) : Void
     fun bg_QGraphicsObject_resetTransform_(_self_ : QGraphicsObject*) : Void
     fun bg_QGraphicsObject_setRotation_qreal(_self_ : QGraphicsObject*, angle : Float64) : Void
@@ -27806,7 +27843,6 @@ module Qt
     fun bg_QGraphicsTextItem_metaObject_(_self_ : QGraphicsTextItem*) : QMetaObject*
     fun bg_QGraphicsTextItem_qt_metacast_const_char_X(_self_ : QGraphicsTextItem*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsTextItem_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsTextItem*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsTextItem_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsTextItem_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsTextItem__CONSTRUCT_QGraphicsItem_X(parent : QGraphicsItem*) : QGraphicsTextItem*
     fun bg_QGraphicsTextItem__CONSTRUCT_const_QString_R_QGraphicsItem_X(text : CrystalString, parent : QGraphicsItem*) : QGraphicsTextItem*
@@ -27870,6 +27906,12 @@ module Qt
     fun bg_QObject_customEvent_QEvent_X(_self_ : QGraphicsTextItem*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_const_QMetaMethod_R(_self_ : QGraphicsTextItem*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_const_QMetaMethod_R(_self_ : QGraphicsTextItem*, signal : QMetaMethod*) : Void
+    fun bg_QGraphicsObject_advance_int(_self_ : QGraphicsTextItem*, phase : Int32) : Void
+    fun bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode(_self_ : QGraphicsTextItem*, other : QGraphicsItem*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode(_self_ : QGraphicsTextItem*, path : QPainterPath*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X(_self_ : QGraphicsTextItem*, watched : QGraphicsItem*, event : QEvent*) : Bool
+    fun bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X(_self_ : QGraphicsTextItem*, event : QGraphicsSceneWheelEvent*) : Void
+    fun bg_QGraphicsObject_itemChange_QGraphicsItem__GraphicsItemChange_const_QVariant_R(_self_ : QGraphicsTextItem*, change : ::Qt::GraphicsItem::Change, value : CrystalVariant) : CrystalVariant
     fun bg_QGraphicsTextItem_CONNECT_linkActivated_Qt__ConnectionType_CrystalProc_void__const_QString_R_(_self_ : QGraphicsTextItem*, type : ::Qt::ConnectionType, _proc_ : CrystalProc) : QMetaObjectConnection*
     fun bg_QGraphicsTextItem_CONNECT_linkHovered_Qt__ConnectionType_CrystalProc_void__const_QString_R_(_self_ : QGraphicsTextItem*, type : ::Qt::ConnectionType, _proc_ : CrystalProc) : QMetaObjectConnection*
     fun bg_QGraphicsTextItem_boundingRect_SUPER_(_self_ : QGraphicsTextItem*) : QRectF
@@ -27908,6 +27950,12 @@ module Qt
     fun bg_QObject_customEvent_SUPER_QEvent_X(_self_ : QGraphicsTextItem*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_SUPER_const_QMetaMethod_R(_self_ : QGraphicsTextItem*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(_self_ : QGraphicsTextItem*, signal : QMetaMethod*) : Void
+    fun bg_QGraphicsObject_advance_SUPER_int(_self_ : QGraphicsTextItem*, phase : Int32) : Void
+    fun bg_QGraphicsObject_collidesWithItem_SUPER_const_QGraphicsItem_X_Qt__ItemSelectionMode(_self_ : QGraphicsTextItem*, other : QGraphicsItem*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_collidesWithPath_SUPER_const_QPainterPath_R_Qt__ItemSelectionMode(_self_ : QGraphicsTextItem*, path : QPainterPath*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_sceneEventFilter_SUPER_QGraphicsItem_X_QEvent_X(_self_ : QGraphicsTextItem*, watched : QGraphicsItem*, event : QEvent*) : Bool
+    fun bg_QGraphicsObject_wheelEvent_SUPER_QGraphicsSceneWheelEvent_X(_self_ : QGraphicsTextItem*, event : QGraphicsSceneWheelEvent*) : Void
+    fun bg_QGraphicsObject_itemChange_SUPER_QGraphicsItem__GraphicsItemChange_const_QVariant_R(_self_ : QGraphicsTextItem*, change : ::Qt::GraphicsItem::Change, value : CrystalVariant) : CrystalVariant
     fun bg_BgInherit_QGraphicsTextItem_JUMPTABLE_BgJumptable_QGraphicsTextItem_R(_self_ : QGraphicsTextItem*, table : BgJumptable_QGraphicsTextItem*) : Void
     fun bg_BgInherit_QGraphicsTextItem_SET_META_BindgenQtMetaObject(_self_ : QGraphicsTextItem*, meta : Void*) : Void
     fun bg_QGraphicsSimpleTextItem__CONSTRUCT_QGraphicsItem_X(parent : QGraphicsItem*) : QGraphicsSimpleTextItem*
@@ -28103,12 +28151,12 @@ module Qt
     fun bg_QGraphicsLayoutItem__CONSTRUCT_QGraphicsLayoutItemPrivate_R(dd : QGraphicsLayoutItemPrivate*) : QGraphicsLayoutItem*
     fun bg_QGraphicsLayoutItem_sizeHint_Qt__SizeHint(_self_ : QGraphicsLayoutItem*, which : ::Qt::SizeHint) : QSizeF
     fun bg_QGraphicsLayoutItem_sizeHint_Qt__SizeHint_const_QSizeF_R(_self_ : QGraphicsLayoutItem*, which : ::Qt::SizeHint, constraint : QSizeF) : QSizeF
-    fun bg_QGraphicsLayoutItem_CAST_GraphicsLayout_(_self_ : QGraphicsLayoutItem*) : QGraphicsLayout*
-    fun bg_QGraphicsLayoutItem_CAST_GraphicsAnchorLayout_(_self_ : QGraphicsLayoutItem*) : QGraphicsAnchorLayout*
-    fun bg_QGraphicsLayoutItem_CAST_GraphicsGridLayout_(_self_ : QGraphicsLayoutItem*) : QGraphicsGridLayout*
-    fun bg_QGraphicsLayoutItem_CAST_GraphicsLinearLayout_(_self_ : QGraphicsLayoutItem*) : QGraphicsLinearLayout*
-    fun bg_QGraphicsLayoutItem_CAST_GraphicsWidget_(_self_ : QGraphicsLayoutItem*) : QGraphicsWidget*
-    fun bg_QGraphicsLayoutItem_CAST_GraphicsProxyWidget_(_self_ : QGraphicsLayoutItem*) : QGraphicsProxyWidget*
+    fun bg_QGraphicsLayoutItem_CAST_QGraphicsLayout_(_self_ : QGraphicsLayoutItem*) : QGraphicsLayout*
+    fun bg_QGraphicsLayoutItem_CAST_QGraphicsAnchorLayout_(_self_ : QGraphicsLayoutItem*) : QGraphicsAnchorLayout*
+    fun bg_QGraphicsLayoutItem_CAST_QGraphicsGridLayout_(_self_ : QGraphicsLayoutItem*) : QGraphicsGridLayout*
+    fun bg_QGraphicsLayoutItem_CAST_QGraphicsLinearLayout_(_self_ : QGraphicsLayoutItem*) : QGraphicsLinearLayout*
+    fun bg_QGraphicsLayoutItem_CAST_QGraphicsWidget_(_self_ : QGraphicsLayoutItem*) : QGraphicsWidget*
+    fun bg_QGraphicsLayoutItem_CAST_QGraphicsProxyWidget_(_self_ : QGraphicsLayoutItem*) : QGraphicsProxyWidget*
     fun bg_QGraphicsLayoutItem_DISCOVER_int_void(_self_ : QGraphicsLayoutItem*, bg_class : Int32*, bg_crystal : Void**) : Void*
     fun bg_BgInherit_QGraphicsLayoutItem_JUMPTABLE_BgJumptable_QGraphicsLayoutItem_R(_self_ : QGraphicsLayoutItem*, table : BgJumptable_QGraphicsLayoutItem*) : Void
     fun bg_QGraphicsLayoutItem_setGeometry_SUPER_const_QRectF_R(_self_ : QGraphicsLayoutItem*, rect : QRectF) : Void
@@ -28142,7 +28190,6 @@ module Qt
     fun bg_QGraphicsAnchor_metaObject_(_self_ : QGraphicsAnchor*) : QMetaObject*
     fun bg_QGraphicsAnchor_qt_metacast_const_char_X(_self_ : QGraphicsAnchor*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsAnchor_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsAnchor*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsAnchor_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsAnchor_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsAnchor_setSpacing_qreal(_self_ : QGraphicsAnchor*, spacing : Float64) : Void
     fun bg_QGraphicsAnchor_unsetSpacing_(_self_ : QGraphicsAnchor*) : Void
@@ -28200,7 +28247,6 @@ module Qt
     fun bg_QGraphicsEffect_metaObject_(_self_ : QGraphicsEffect*) : QMetaObject*
     fun bg_QGraphicsEffect_qt_metacast_const_char_X(_self_ : QGraphicsEffect*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsEffect_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsEffect*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsEffect_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsEffect_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsEffect__CONSTRUCT_QObject_X(parent : QObject*) : QGraphicsEffect*
     fun bg_QGraphicsEffect_boundingRectFor_const_QRectF_R(_self_ : QGraphicsEffect*, source_rect : QRectF) : QRectF
@@ -28242,7 +28288,6 @@ module Qt
     fun bg_QGraphicsColorizeEffect_metaObject_(_self_ : QGraphicsColorizeEffect*) : QMetaObject*
     fun bg_QGraphicsColorizeEffect_qt_metacast_const_char_X(_self_ : QGraphicsColorizeEffect*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsColorizeEffect_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsColorizeEffect*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsColorizeEffect_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsColorizeEffect_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsColorizeEffect__CONSTRUCT_QObject_X(parent : QObject*) : QGraphicsColorizeEffect*
     fun bg_QGraphicsColorizeEffect_color_(_self_ : QGraphicsColorizeEffect*) : QColor*
@@ -28279,7 +28324,6 @@ module Qt
     fun bg_QGraphicsBlurEffect_metaObject_(_self_ : QGraphicsBlurEffect*) : QMetaObject*
     fun bg_QGraphicsBlurEffect_qt_metacast_const_char_X(_self_ : QGraphicsBlurEffect*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsBlurEffect_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsBlurEffect*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsBlurEffect_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsBlurEffect_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsBlurEffect__CONSTRUCT_QObject_X(parent : QObject*) : QGraphicsBlurEffect*
     fun bg_QGraphicsBlurEffect_boundingRectFor_const_QRectF_R(_self_ : QGraphicsBlurEffect*, source_rect : QRectF) : QRectF
@@ -28316,7 +28360,6 @@ module Qt
     fun bg_QGraphicsDropShadowEffect_metaObject_(_self_ : QGraphicsDropShadowEffect*) : QMetaObject*
     fun bg_QGraphicsDropShadowEffect_qt_metacast_const_char_X(_self_ : QGraphicsDropShadowEffect*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsDropShadowEffect_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsDropShadowEffect*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsDropShadowEffect_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsDropShadowEffect_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsDropShadowEffect__CONSTRUCT_QObject_X(parent : QObject*) : QGraphicsDropShadowEffect*
     fun bg_QGraphicsDropShadowEffect_boundingRectFor_const_QRectF_R(_self_ : QGraphicsDropShadowEffect*, source_rect : QRectF) : QRectF
@@ -28363,7 +28406,6 @@ module Qt
     fun bg_QGraphicsOpacityEffect_metaObject_(_self_ : QGraphicsOpacityEffect*) : QMetaObject*
     fun bg_QGraphicsOpacityEffect_qt_metacast_const_char_X(_self_ : QGraphicsOpacityEffect*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsOpacityEffect_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsOpacityEffect*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsOpacityEffect_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsOpacityEffect_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsOpacityEffect__CONSTRUCT_QObject_X(parent : QObject*) : QGraphicsOpacityEffect*
     fun bg_QGraphicsOpacityEffect_opacity_(_self_ : QGraphicsOpacityEffect*) : Float64
@@ -28462,7 +28504,6 @@ module Qt
     fun bg_QGraphicsItemAnimation_metaObject_(_self_ : QGraphicsItemAnimation*) : QMetaObject*
     fun bg_QGraphicsItemAnimation_qt_metacast_const_char_X(_self_ : QGraphicsItemAnimation*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsItemAnimation_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsItemAnimation*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsItemAnimation_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsItemAnimation_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsItemAnimation__CONSTRUCT_QObject_X(parent : QObject*) : QGraphicsItemAnimation*
     fun bg_QGraphicsItemAnimation_item_(_self_ : QGraphicsItemAnimation*) : QGraphicsItem*
@@ -28470,23 +28511,23 @@ module Qt
     fun bg_QGraphicsItemAnimation_timeLine_(_self_ : QGraphicsItemAnimation*) : QTimeLine*
     fun bg_QGraphicsItemAnimation_setTimeLine_QTimeLine_X(_self_ : QGraphicsItemAnimation*, time_line : QTimeLine*) : Void
     fun bg_QGraphicsItemAnimation_posAt_qreal(_self_ : QGraphicsItemAnimation*, step : Float64) : QPointF
-    fun bg_QGraphicsItemAnimation_posList_(_self_ : QGraphicsItemAnimation*) : ContainerQListQPairQrealQPointF*
+    fun bg_QGraphicsItemAnimation_posList_(_self_ : QGraphicsItemAnimation*) : ContainerQListQPairDoubleQPointF*
     fun bg_QGraphicsItemAnimation_setPosAt_qreal_const_QPointF_R(_self_ : QGraphicsItemAnimation*, step : Float64, pos : QPointF) : Void
     fun bg_QGraphicsItemAnimation_transformAt_qreal(_self_ : QGraphicsItemAnimation*, step : Float64) : QTransform*
     fun bg_QGraphicsItemAnimation_rotationAt_qreal(_self_ : QGraphicsItemAnimation*, step : Float64) : Float64
-    fun bg_QGraphicsItemAnimation_rotationList_(_self_ : QGraphicsItemAnimation*) : ContainerQListQPairQrealQreal*
+    fun bg_QGraphicsItemAnimation_rotationList_(_self_ : QGraphicsItemAnimation*) : ContainerQListQPairDoubleDouble*
     fun bg_QGraphicsItemAnimation_setRotationAt_qreal_qreal(_self_ : QGraphicsItemAnimation*, step : Float64, angle : Float64) : Void
     fun bg_QGraphicsItemAnimation_xTranslationAt_qreal(_self_ : QGraphicsItemAnimation*, step : Float64) : Float64
     fun bg_QGraphicsItemAnimation_yTranslationAt_qreal(_self_ : QGraphicsItemAnimation*, step : Float64) : Float64
-    fun bg_QGraphicsItemAnimation_translationList_(_self_ : QGraphicsItemAnimation*) : ContainerQListQPairQrealQPointF*
+    fun bg_QGraphicsItemAnimation_translationList_(_self_ : QGraphicsItemAnimation*) : ContainerQListQPairDoubleQPointF*
     fun bg_QGraphicsItemAnimation_setTranslationAt_qreal_qreal_qreal(_self_ : QGraphicsItemAnimation*, step : Float64, dx : Float64, dy : Float64) : Void
     fun bg_QGraphicsItemAnimation_verticalScaleAt_qreal(_self_ : QGraphicsItemAnimation*, step : Float64) : Float64
     fun bg_QGraphicsItemAnimation_horizontalScaleAt_qreal(_self_ : QGraphicsItemAnimation*, step : Float64) : Float64
-    fun bg_QGraphicsItemAnimation_scaleList_(_self_ : QGraphicsItemAnimation*) : ContainerQListQPairQrealQPointF*
+    fun bg_QGraphicsItemAnimation_scaleList_(_self_ : QGraphicsItemAnimation*) : ContainerQListQPairDoubleQPointF*
     fun bg_QGraphicsItemAnimation_setScaleAt_qreal_qreal_qreal(_self_ : QGraphicsItemAnimation*, step : Float64, sx : Float64, sy : Float64) : Void
     fun bg_QGraphicsItemAnimation_verticalShearAt_qreal(_self_ : QGraphicsItemAnimation*, step : Float64) : Float64
     fun bg_QGraphicsItemAnimation_horizontalShearAt_qreal(_self_ : QGraphicsItemAnimation*, step : Float64) : Float64
-    fun bg_QGraphicsItemAnimation_shearList_(_self_ : QGraphicsItemAnimation*) : ContainerQListQPairQrealQPointF*
+    fun bg_QGraphicsItemAnimation_shearList_(_self_ : QGraphicsItemAnimation*) : ContainerQListQPairDoubleQPointF*
     fun bg_QGraphicsItemAnimation_setShearAt_qreal_qreal_qreal(_self_ : QGraphicsItemAnimation*, step : Float64, sh : Float64, sv : Float64) : Void
     fun bg_QGraphicsItemAnimation_clear_(_self_ : QGraphicsItemAnimation*) : Void
     fun bg_QGraphicsItemAnimation_setStep_qreal(_self_ : QGraphicsItemAnimation*, x : Float64) : Void
@@ -28552,7 +28593,6 @@ module Qt
     fun bg_QGraphicsWidget_metaObject_(_self_ : QGraphicsWidget*) : QMetaObject*
     fun bg_QGraphicsWidget_qt_metacast_const_char_X(_self_ : QGraphicsWidget*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsWidget_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsWidget*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsWidget_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsWidget_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsWidget__CONSTRUCT_QGraphicsItem_X(parent : QGraphicsItem*) : QGraphicsWidget*
     fun bg_QGraphicsWidget__CONSTRUCT_QGraphicsItem_X_Qt__WindowFlags(parent : QGraphicsItem*, w_flags : ::Qt::WindowFlags) : QGraphicsWidget*
@@ -28597,7 +28637,9 @@ module Qt
     fun bg_QGraphicsWidget_focusWidget_(_self_ : QGraphicsWidget*) : QGraphicsWidget*
     fun bg_QGraphicsWidget_grabShortcut_const_QKeySequence_R_Qt__ShortcutContext(_self_ : QGraphicsWidget*, sequence : QKeySequence*, context : ::Qt::ShortcutContext) : Int32
     fun bg_QGraphicsWidget_releaseShortcut_int(_self_ : QGraphicsWidget*, id : Int32) : Void
+    fun bg_QGraphicsWidget_setShortcutEnabled_int(_self_ : QGraphicsWidget*, id : Int32) : Void
     fun bg_QGraphicsWidget_setShortcutEnabled_int_bool(_self_ : QGraphicsWidget*, id : Int32, enabled : Bool) : Void
+    fun bg_QGraphicsWidget_setShortcutAutoRepeat_int(_self_ : QGraphicsWidget*, id : Int32) : Void
     fun bg_QGraphicsWidget_setShortcutAutoRepeat_int_bool(_self_ : QGraphicsWidget*, id : Int32, enabled : Bool) : Void
     fun bg_QGraphicsWidget_addAction_QAction_X(_self_ : QGraphicsWidget*, action : QAction*) : Void
     fun bg_QGraphicsWidget_addActions_QList_QAction_X_(_self_ : QGraphicsWidget*, actions : ContainerQListQActionX*) : Void
@@ -28605,6 +28647,7 @@ module Qt
     fun bg_QGraphicsWidget_insertAction_QAction_X_QAction_X(_self_ : QGraphicsWidget*, before : QAction*, action : QAction*) : Void
     fun bg_QGraphicsWidget_removeAction_QAction_X(_self_ : QGraphicsWidget*, action : QAction*) : Void
     fun bg_QGraphicsWidget_actions_(_self_ : QGraphicsWidget*) : ContainerQListQActionX*
+    fun bg_QGraphicsWidget_setAttribute_Qt__WidgetAttribute(_self_ : QGraphicsWidget*, attribute : ::Qt::Widget::Attribute) : Void
     fun bg_QGraphicsWidget_setAttribute_Qt__WidgetAttribute_bool(_self_ : QGraphicsWidget*, attribute : ::Qt::Widget::Attribute, on : Bool) : Void
     fun bg_QGraphicsWidget_testAttribute_Qt__WidgetAttribute(_self_ : QGraphicsWidget*, attribute : ::Qt::Widget::Attribute) : Bool
     fun bg_QGraphicsWidget_type_(_self_ : QGraphicsWidget*) : Int32
@@ -28645,13 +28688,38 @@ module Qt
     fun bg_QGraphicsWidget__CONSTRUCT_QGraphicsWidgetPrivate_R_QGraphicsItem_X(unnamed_arg_0 : QGraphicsWidgetPrivate*, parent : QGraphicsItem*) : QGraphicsWidget*
     fun bg_QGraphicsWidget__CONSTRUCT_QGraphicsWidgetPrivate_R_QGraphicsItem_X_Qt__WindowFlags(unnamed_arg_0 : QGraphicsWidgetPrivate*, parent : QGraphicsItem*, w_flags : ::Qt::WindowFlags) : QGraphicsWidget*
     fun bg_QGraphicsWidget_staticMetaObject_STATIC_GETTER_() : QMetaObject*
-    fun bg_QGraphicsWidget_AS_GraphicsLayoutItem_(_self_ : QGraphicsWidget*) : QGraphicsLayoutItem*
+    fun bg_QGraphicsWidget_AS_QGraphicsLayoutItem_(_self_ : QGraphicsWidget*) : QGraphicsLayoutItem*
     fun bg_QObject_eventFilter_QObject_X_QEvent_X(_self_ : QGraphicsWidget*, watched : QObject*, event : QEvent*) : Bool
     fun bg_QObject_timerEvent_QTimerEvent_X(_self_ : QGraphicsWidget*, event : QTimerEvent*) : Void
     fun bg_QObject_childEvent_QChildEvent_X(_self_ : QGraphicsWidget*, event : QChildEvent*) : Void
     fun bg_QObject_customEvent_QEvent_X(_self_ : QGraphicsWidget*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_const_QMetaMethod_R(_self_ : QGraphicsWidget*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_const_QMetaMethod_R(_self_ : QGraphicsWidget*, signal : QMetaMethod*) : Void
+    fun bg_QGraphicsObject_advance_int(_self_ : QGraphicsWidget*, phase : Int32) : Void
+    fun bg_QGraphicsObject_contains_const_QPointF_R(_self_ : QGraphicsWidget*, point : QPointF) : Bool
+    fun bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode(_self_ : QGraphicsWidget*, other : QGraphicsItem*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode(_self_ : QGraphicsWidget*, path : QPainterPath*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X(_self_ : QGraphicsWidget*, item : QGraphicsItem*) : Bool
+    fun bg_QGraphicsObject_opaqueArea_(_self_ : QGraphicsWidget*) : QPainterPath*
+    fun bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X(_self_ : QGraphicsWidget*, watched : QGraphicsItem*, event : QEvent*) : Bool
+    fun bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneContextMenuEvent*) : Void
+    fun bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneDragDropEvent*) : Void
+    fun bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneDragDropEvent*) : Void
+    fun bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneDragDropEvent*) : Void
+    fun bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneDragDropEvent*) : Void
+    fun bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneHoverEvent*) : Void
+    fun bg_QGraphicsObject_keyPressEvent_QKeyEvent_X(_self_ : QGraphicsWidget*, event : QKeyEvent*) : Void
+    fun bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X(_self_ : QGraphicsWidget*, event : QKeyEvent*) : Void
+    fun bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneMouseEvent*) : Void
+    fun bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneMouseEvent*) : Void
+    fun bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneMouseEvent*) : Void
+    fun bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneMouseEvent*) : Void
+    fun bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneWheelEvent*) : Void
+    fun bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X(_self_ : QGraphicsWidget*, event : QInputMethodEvent*) : Void
+    fun bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery(_self_ : QGraphicsWidget*, query : ::Qt::InputMethodQuery) : CrystalVariant
+    fun bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension(_self_ : QGraphicsWidget*, extension : ::Qt::GraphicsItem::Extension) : Bool
+    fun bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R(_self_ : QGraphicsWidget*, extension : ::Qt::GraphicsItem::Extension, variant : CrystalVariant) : Void
+    fun bg_QGraphicsObject_extension_const_QVariant_R(_self_ : QGraphicsWidget*, variant : CrystalVariant) : CrystalVariant
     fun bg_QGraphicsWidget_setSizePolicy_const_QSizePolicy_R(_self_ : QGraphicsWidget*, policy : QSizePolicy*) : Void
     fun bg_QGraphicsWidget_setSizePolicy_QSizePolicy__Policy_QSizePolicy__Policy_QSizePolicy__ControlType(_self_ : QGraphicsWidget*, h_policy : ::Qt::SizePolicy::Policy, v_policy : ::Qt::SizePolicy::Policy, control_type : ::Qt::SizePolicy::ControlType) : Void
     fun bg_QGraphicsWidget_sizePolicy_(_self_ : QGraphicsWidget*) : QSizePolicy*
@@ -28730,10 +28798,34 @@ module Qt
     fun bg_QObject_customEvent_SUPER_QEvent_X(_self_ : QGraphicsWidget*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_SUPER_const_QMetaMethod_R(_self_ : QGraphicsWidget*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(_self_ : QGraphicsWidget*, signal : QMetaMethod*) : Void
+    fun bg_QGraphicsObject_advance_SUPER_int(_self_ : QGraphicsWidget*, phase : Int32) : Void
+    fun bg_QGraphicsObject_contains_SUPER_const_QPointF_R(_self_ : QGraphicsWidget*, point : QPointF) : Bool
+    fun bg_QGraphicsObject_collidesWithItem_SUPER_const_QGraphicsItem_X_Qt__ItemSelectionMode(_self_ : QGraphicsWidget*, other : QGraphicsItem*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_collidesWithPath_SUPER_const_QPainterPath_R_Qt__ItemSelectionMode(_self_ : QGraphicsWidget*, path : QPainterPath*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_isObscuredBy_SUPER_const_QGraphicsItem_X(_self_ : QGraphicsWidget*, item : QGraphicsItem*) : Bool
+    fun bg_QGraphicsObject_opaqueArea_SUPER_(_self_ : QGraphicsWidget*) : QPainterPath*
+    fun bg_QGraphicsObject_sceneEventFilter_SUPER_QGraphicsItem_X_QEvent_X(_self_ : QGraphicsWidget*, watched : QGraphicsItem*, event : QEvent*) : Bool
+    fun bg_QGraphicsObject_contextMenuEvent_SUPER_QGraphicsSceneContextMenuEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneContextMenuEvent*) : Void
+    fun bg_QGraphicsObject_dragEnterEvent_SUPER_QGraphicsSceneDragDropEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneDragDropEvent*) : Void
+    fun bg_QGraphicsObject_dragLeaveEvent_SUPER_QGraphicsSceneDragDropEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneDragDropEvent*) : Void
+    fun bg_QGraphicsObject_dragMoveEvent_SUPER_QGraphicsSceneDragDropEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneDragDropEvent*) : Void
+    fun bg_QGraphicsObject_dropEvent_SUPER_QGraphicsSceneDragDropEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneDragDropEvent*) : Void
+    fun bg_QGraphicsObject_hoverEnterEvent_SUPER_QGraphicsSceneHoverEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneHoverEvent*) : Void
+    fun bg_QGraphicsObject_keyPressEvent_SUPER_QKeyEvent_X(_self_ : QGraphicsWidget*, event : QKeyEvent*) : Void
+    fun bg_QGraphicsObject_keyReleaseEvent_SUPER_QKeyEvent_X(_self_ : QGraphicsWidget*, event : QKeyEvent*) : Void
+    fun bg_QGraphicsObject_mousePressEvent_SUPER_QGraphicsSceneMouseEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneMouseEvent*) : Void
+    fun bg_QGraphicsObject_mouseMoveEvent_SUPER_QGraphicsSceneMouseEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneMouseEvent*) : Void
+    fun bg_QGraphicsObject_mouseReleaseEvent_SUPER_QGraphicsSceneMouseEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneMouseEvent*) : Void
+    fun bg_QGraphicsObject_mouseDoubleClickEvent_SUPER_QGraphicsSceneMouseEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneMouseEvent*) : Void
+    fun bg_QGraphicsObject_wheelEvent_SUPER_QGraphicsSceneWheelEvent_X(_self_ : QGraphicsWidget*, event : QGraphicsSceneWheelEvent*) : Void
+    fun bg_QGraphicsObject_inputMethodEvent_SUPER_QInputMethodEvent_X(_self_ : QGraphicsWidget*, event : QInputMethodEvent*) : Void
+    fun bg_QGraphicsObject_inputMethodQuery_SUPER_Qt__InputMethodQuery(_self_ : QGraphicsWidget*, query : ::Qt::InputMethodQuery) : CrystalVariant
+    fun bg_QGraphicsObject_supportsExtension_SUPER_QGraphicsItem__Extension(_self_ : QGraphicsWidget*, extension : ::Qt::GraphicsItem::Extension) : Bool
+    fun bg_QGraphicsObject_setExtension_SUPER_QGraphicsItem__Extension_const_QVariant_R(_self_ : QGraphicsWidget*, extension : ::Qt::GraphicsItem::Extension, variant : CrystalVariant) : Void
+    fun bg_QGraphicsObject_extension_SUPER_const_QVariant_R(_self_ : QGraphicsWidget*, variant : CrystalVariant) : CrystalVariant
     fun bg_QGraphicsProxyWidget_metaObject_(_self_ : QGraphicsProxyWidget*) : QMetaObject*
     fun bg_QGraphicsProxyWidget_qt_metacast_const_char_X(_self_ : QGraphicsProxyWidget*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsProxyWidget_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsProxyWidget*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsProxyWidget_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsProxyWidget_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsProxyWidget__CONSTRUCT_QGraphicsItem_X(parent : QGraphicsItem*) : QGraphicsProxyWidget*
     fun bg_QGraphicsProxyWidget__CONSTRUCT_QGraphicsItem_X_Qt__WindowFlags(parent : QGraphicsItem*, w_flags : ::Qt::WindowFlags) : QGraphicsProxyWidget*
@@ -28797,6 +28889,16 @@ module Qt
     fun bg_QObject_customEvent_QEvent_X(_self_ : QGraphicsProxyWidget*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_const_QMetaMethod_R(_self_ : QGraphicsProxyWidget*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_const_QMetaMethod_R(_self_ : QGraphicsProxyWidget*, signal : QMetaMethod*) : Void
+    fun bg_QGraphicsObject_advance_int(_self_ : QGraphicsProxyWidget*, phase : Int32) : Void
+    fun bg_QGraphicsObject_contains_const_QPointF_R(_self_ : QGraphicsProxyWidget*, point : QPointF) : Bool
+    fun bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode(_self_ : QGraphicsProxyWidget*, other : QGraphicsItem*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode(_self_ : QGraphicsProxyWidget*, path : QPainterPath*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X(_self_ : QGraphicsProxyWidget*, item : QGraphicsItem*) : Bool
+    fun bg_QGraphicsObject_opaqueArea_(_self_ : QGraphicsProxyWidget*) : QPainterPath*
+    fun bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X(_self_ : QGraphicsProxyWidget*, watched : QGraphicsItem*, event : QEvent*) : Bool
+    fun bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension(_self_ : QGraphicsProxyWidget*, extension : ::Qt::GraphicsItem::Extension) : Bool
+    fun bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R(_self_ : QGraphicsProxyWidget*, extension : ::Qt::GraphicsItem::Extension, variant : CrystalVariant) : Void
+    fun bg_QGraphicsObject_extension_const_QVariant_R(_self_ : QGraphicsProxyWidget*, variant : CrystalVariant) : CrystalVariant
     fun bg_QGraphicsProxyWidget_setGeometry_SUPER_const_QRectF_R(_self_ : QGraphicsProxyWidget*, rect : QRectF) : Void
     fun bg_QGraphicsProxyWidget_paint_SUPER_QPainter_X_const_QStyleOptionGraphicsItem_X_QWidget_X(_self_ : QGraphicsProxyWidget*, painter : QPainter*, option : QStyleOptionGraphicsItem*, widget : QWidget*) : Void
     fun bg_QGraphicsProxyWidget_type_SUPER_(_self_ : QGraphicsProxyWidget*) : Int32
@@ -28850,12 +28952,21 @@ module Qt
     fun bg_QObject_customEvent_SUPER_QEvent_X(_self_ : QGraphicsProxyWidget*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_SUPER_const_QMetaMethod_R(_self_ : QGraphicsProxyWidget*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(_self_ : QGraphicsProxyWidget*, signal : QMetaMethod*) : Void
+    fun bg_QGraphicsObject_advance_SUPER_int(_self_ : QGraphicsProxyWidget*, phase : Int32) : Void
+    fun bg_QGraphicsObject_contains_SUPER_const_QPointF_R(_self_ : QGraphicsProxyWidget*, point : QPointF) : Bool
+    fun bg_QGraphicsObject_collidesWithItem_SUPER_const_QGraphicsItem_X_Qt__ItemSelectionMode(_self_ : QGraphicsProxyWidget*, other : QGraphicsItem*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_collidesWithPath_SUPER_const_QPainterPath_R_Qt__ItemSelectionMode(_self_ : QGraphicsProxyWidget*, path : QPainterPath*, mode : ::Qt::ItemSelectionMode) : Bool
+    fun bg_QGraphicsObject_isObscuredBy_SUPER_const_QGraphicsItem_X(_self_ : QGraphicsProxyWidget*, item : QGraphicsItem*) : Bool
+    fun bg_QGraphicsObject_opaqueArea_SUPER_(_self_ : QGraphicsProxyWidget*) : QPainterPath*
+    fun bg_QGraphicsObject_sceneEventFilter_SUPER_QGraphicsItem_X_QEvent_X(_self_ : QGraphicsProxyWidget*, watched : QGraphicsItem*, event : QEvent*) : Bool
+    fun bg_QGraphicsObject_supportsExtension_SUPER_QGraphicsItem__Extension(_self_ : QGraphicsProxyWidget*, extension : ::Qt::GraphicsItem::Extension) : Bool
+    fun bg_QGraphicsObject_setExtension_SUPER_QGraphicsItem__Extension_const_QVariant_R(_self_ : QGraphicsProxyWidget*, extension : ::Qt::GraphicsItem::Extension, variant : CrystalVariant) : Void
+    fun bg_QGraphicsObject_extension_SUPER_const_QVariant_R(_self_ : QGraphicsProxyWidget*, variant : CrystalVariant) : CrystalVariant
     fun bg_BgInherit_QGraphicsProxyWidget_JUMPTABLE_BgJumptable_QGraphicsProxyWidget_R(_self_ : QGraphicsProxyWidget*, table : BgJumptable_QGraphicsProxyWidget*) : Void
     fun bg_BgInherit_QGraphicsProxyWidget_SET_META_BindgenQtMetaObject(_self_ : QGraphicsProxyWidget*, meta : Void*) : Void
     fun bg_QGraphicsScene_metaObject_(_self_ : QGraphicsScene*) : QMetaObject*
     fun bg_QGraphicsScene_qt_metacast_const_char_X(_self_ : QGraphicsScene*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsScene_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsScene*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsScene_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsScene_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsScene__CONSTRUCT_QObject_X(parent : QObject*) : QGraphicsScene*
     fun bg_QGraphicsScene__CONSTRUCT_const_QRectF_R_QObject_X(scene_rect : QRectF, parent : QObject*) : QGraphicsScene*
@@ -28890,6 +29001,7 @@ module Qt
     fun bg_QGraphicsScene_selectedItems_(_self_ : QGraphicsScene*) : ContainerQListQGraphicsItemX*
     fun bg_QGraphicsScene_selectionArea_(_self_ : QGraphicsScene*) : QPainterPath*
     fun bg_QGraphicsScene_setSelectionArea_const_QPainterPath_R_const_QTransform_R(_self_ : QGraphicsScene*, path : QPainterPath*, device_transform : QTransform*) : Void
+    fun bg_QGraphicsScene_setSelectionArea_const_QPainterPath_R(_self_ : QGraphicsScene*, path : QPainterPath*) : Void
     fun bg_QGraphicsScene_setSelectionArea_const_QPainterPath_R_Qt__ItemSelectionMode(_self_ : QGraphicsScene*, path : QPainterPath*, mode : ::Qt::ItemSelectionMode) : Void
     fun bg_QGraphicsScene_setSelectionArea_const_QPainterPath_R_Qt__ItemSelectionMode_const_QTransform_R(_self_ : QGraphicsScene*, path : QPainterPath*, mode : ::Qt::ItemSelectionMode, device_transform : QTransform*) : Void
     fun bg_QGraphicsScene_setSelectionArea_const_QPainterPath_R_Qt__ItemSelectionOperation_Qt__ItemSelectionMode(_self_ : QGraphicsScene*, path : QPainterPath*, selection_operation : ::Qt::ItemSelectionOperation, mode : ::Qt::ItemSelectionMode) : Void
@@ -28928,6 +29040,7 @@ module Qt
     fun bg_QGraphicsScene_addRect_qreal_qreal_qreal_qreal_const_QPen_R_const_QBrush_R(_self_ : QGraphicsScene*, x : Float64, y : Float64, w : Float64, h : Float64, pen : QPen*, brush : QBrush*) : QGraphicsRectItem*
     fun bg_QGraphicsScene_removeItem_QGraphicsItem_X(_self_ : QGraphicsScene*, item : QGraphicsItem*) : Void
     fun bg_QGraphicsScene_focusItem_(_self_ : QGraphicsScene*) : QGraphicsItem*
+    fun bg_QGraphicsScene_setFocusItem_QGraphicsItem_X(_self_ : QGraphicsScene*, item : QGraphicsItem*) : Void
     fun bg_QGraphicsScene_setFocusItem_QGraphicsItem_X_Qt__FocusReason(_self_ : QGraphicsScene*, item : QGraphicsItem*, focus_reason : ::Qt::FocusReason) : Void
     fun bg_QGraphicsScene_hasFocus_(_self_ : QGraphicsScene*) : Bool
     fun bg_QGraphicsScene_setFocus_Qt__FocusReason(_self_ : QGraphicsScene*, focus_reason : ::Qt::FocusReason) : Void
@@ -29149,7 +29262,6 @@ module Qt
     fun bg_QGraphicsTransform_metaObject_(_self_ : QGraphicsTransform*) : QMetaObject*
     fun bg_QGraphicsTransform_qt_metacast_const_char_X(_self_ : QGraphicsTransform*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsTransform_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsTransform*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsTransform_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsTransform_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsTransform__CONSTRUCT_QObject_X(parent : QObject*) : QGraphicsTransform*
     fun bg_QGraphicsTransform_applyTo_QMatrix4x4_X(_self_ : QGraphicsTransform*, matrix : QMatrix4x4*) : Void
@@ -29176,7 +29288,6 @@ module Qt
     fun bg_QGraphicsScale_metaObject_(_self_ : QGraphicsScale*) : QMetaObject*
     fun bg_QGraphicsScale_qt_metacast_const_char_X(_self_ : QGraphicsScale*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsScale_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsScale*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsScale_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsScale_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsScale__CONSTRUCT_QObject_X(parent : QObject*) : QGraphicsScale*
     fun bg_QGraphicsScale_origin_(_self_ : QGraphicsScale*) : Vector3D
@@ -29219,7 +29330,6 @@ module Qt
     fun bg_QGraphicsRotation_metaObject_(_self_ : QGraphicsRotation*) : QMetaObject*
     fun bg_QGraphicsRotation_qt_metacast_const_char_X(_self_ : QGraphicsRotation*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsRotation_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsRotation*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsRotation_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsRotation_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsRotation__CONSTRUCT_QObject_X(parent : QObject*) : QGraphicsRotation*
     fun bg_QGraphicsRotation_origin_(_self_ : QGraphicsRotation*) : Vector3D
@@ -29257,7 +29367,6 @@ module Qt
     fun bg_QScrollArea_metaObject_(_self_ : QScrollArea*) : QMetaObject*
     fun bg_QScrollArea_qt_metacast_const_char_X(_self_ : QScrollArea*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QScrollArea_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QScrollArea*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QScrollArea_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QScrollArea_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QScrollArea__CONSTRUCT_QWidget_X(parent : QWidget*) : QScrollArea*
     fun bg_QScrollArea_widget_(_self_ : QScrollArea*) : QWidget*
@@ -29376,12 +29485,12 @@ module Qt
     fun bg_QGraphicsView_metaObject_(_self_ : QGraphicsView*) : QMetaObject*
     fun bg_QGraphicsView_qt_metacast_const_char_X(_self_ : QGraphicsView*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGraphicsView_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGraphicsView*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGraphicsView_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGraphicsView_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGraphicsView__CONSTRUCT_QWidget_X(parent : QWidget*) : QGraphicsView*
     fun bg_QGraphicsView__CONSTRUCT_QGraphicsScene_X_QWidget_X(scene : QGraphicsScene*, parent : QWidget*) : QGraphicsView*
     fun bg_QGraphicsView_sizeHint_(_self_ : QGraphicsView*) : QSize
     fun bg_QGraphicsView_renderHints_(_self_ : QGraphicsView*) : ::Qt::Painter::RenderHints
+    fun bg_QGraphicsView_setRenderHint_QPainter__RenderHint(_self_ : QGraphicsView*, hint : ::Qt::Painter::RenderHint) : Void
     fun bg_QGraphicsView_setRenderHint_QPainter__RenderHint_bool(_self_ : QGraphicsView*, hint : ::Qt::Painter::RenderHint, enabled : Bool) : Void
     fun bg_QGraphicsView_setRenderHints_QPainter__RenderHints(_self_ : QGraphicsView*, hints : ::Qt::Painter::RenderHints) : Void
     fun bg_QGraphicsView_alignment_(_self_ : QGraphicsView*) : ::Qt::Alignment
@@ -29393,6 +29502,7 @@ module Qt
     fun bg_QGraphicsView_viewportUpdateMode_(_self_ : QGraphicsView*) : ::Qt::GraphicsView::ViewportUpdateMode
     fun bg_QGraphicsView_setViewportUpdateMode_QGraphicsView__ViewportUpdateMode(_self_ : QGraphicsView*, mode : ::Qt::GraphicsView::ViewportUpdateMode) : Void
     fun bg_QGraphicsView_optimizationFlags_(_self_ : QGraphicsView*) : ::Qt::GraphicsView::OptimizationFlags
+    fun bg_QGraphicsView_setOptimizationFlag_QGraphicsView__OptimizationFlag(_self_ : QGraphicsView*, flag : ::Qt::GraphicsView::OptimizationFlag) : Void
     fun bg_QGraphicsView_setOptimizationFlag_QGraphicsView__OptimizationFlag_bool(_self_ : QGraphicsView*, flag : ::Qt::GraphicsView::OptimizationFlag, enabled : Bool) : Void
     fun bg_QGraphicsView_setOptimizationFlags_QGraphicsView__OptimizationFlags(_self_ : QGraphicsView*, flags : ::Qt::GraphicsView::OptimizationFlags) : Void
     fun bg_QGraphicsView_dragMode_(_self_ : QGraphicsView*) : ::Qt::GraphicsView::DragMode
@@ -29413,6 +29523,7 @@ module Qt
     fun bg_QGraphicsView_transform_(_self_ : QGraphicsView*) : QTransform*
     fun bg_QGraphicsView_viewportTransform_(_self_ : QGraphicsView*) : QTransform*
     fun bg_QGraphicsView_isTransformed_(_self_ : QGraphicsView*) : Bool
+    fun bg_QGraphicsView_setTransform_const_QTransform_R(_self_ : QGraphicsView*, matrix : QTransform*) : Void
     fun bg_QGraphicsView_setTransform_const_QTransform_R_bool(_self_ : QGraphicsView*, matrix : QTransform*, combine : Bool) : Void
     fun bg_QGraphicsView_resetTransform_(_self_ : QGraphicsView*) : Void
     fun bg_QGraphicsView_rotate_qreal(_self_ : QGraphicsView*, angle : Float64) : Void
@@ -29575,7 +29686,6 @@ module Qt
     fun bg_QGroupBox_metaObject_(_self_ : QGroupBox*) : QMetaObject*
     fun bg_QGroupBox_qt_metacast_const_char_X(_self_ : QGroupBox*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QGroupBox_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QGroupBox*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QGroupBox_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QGroupBox_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QGroupBox__CONSTRUCT_QWidget_X(parent : QWidget*) : QGroupBox*
     fun bg_QGroupBox__CONSTRUCT_const_QString_R_QWidget_X(title : CrystalString, parent : QWidget*) : QGroupBox*
@@ -29692,7 +29802,6 @@ module Qt
     fun bg_QHeaderView_metaObject_(_self_ : QHeaderView*) : QMetaObject*
     fun bg_QHeaderView_qt_metacast_const_char_X(_self_ : QHeaderView*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QHeaderView_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QHeaderView*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QHeaderView_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QHeaderView_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QHeaderView__CONSTRUCT_Qt__Orientation_QWidget_X(orientation : ::Qt::Orientation, parent : QWidget*) : QHeaderView*
     fun bg_QHeaderView_setModel_QAbstractItemModel_X(_self_ : QHeaderView*, model : QAbstractItemModel*) : Void
@@ -29974,7 +30083,6 @@ module Qt
     fun bg_QLineEdit_metaObject_(_self_ : QLineEdit*) : QMetaObject*
     fun bg_QLineEdit_qt_metacast_const_char_X(_self_ : QLineEdit*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QLineEdit_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QLineEdit*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QLineEdit_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QLineEdit_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QLineEdit__CONSTRUCT_QWidget_X(parent : QWidget*) : QLineEdit*
     fun bg_QLineEdit__CONSTRUCT_const_QString_R_QWidget_X(unnamed_arg_0 : CrystalString, parent : QWidget*) : QLineEdit*
@@ -30158,7 +30266,6 @@ module Qt
     fun bg_QInputDialog_metaObject_(_self_ : QInputDialog*) : QMetaObject*
     fun bg_QInputDialog_qt_metacast_const_char_X(_self_ : QInputDialog*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QInputDialog_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QInputDialog*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QInputDialog_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QInputDialog_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QInputDialog__CONSTRUCT_QWidget_X(parent : QWidget*) : QInputDialog*
     fun bg_QInputDialog__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, flags : ::Qt::WindowFlags) : QInputDialog*
@@ -30166,6 +30273,7 @@ module Qt
     fun bg_QInputDialog_inputMode_(_self_ : QInputDialog*) : ::Qt::InputDialog::InputMode
     fun bg_QInputDialog_setLabelText_const_QString_R(_self_ : QInputDialog*, text : CrystalString) : Void
     fun bg_QInputDialog_labelText_(_self_ : QInputDialog*) : CrystalString
+    fun bg_QInputDialog_setOption_QInputDialog__InputDialogOption(_self_ : QInputDialog*, option : ::Qt::InputDialog::Option) : Void
     fun bg_QInputDialog_setOption_QInputDialog__InputDialogOption_bool(_self_ : QInputDialog*, option : ::Qt::InputDialog::Option, on : Bool) : Void
     fun bg_QInputDialog_testOption_QInputDialog__InputDialogOption(_self_ : QInputDialog*, option : ::Qt::InputDialog::Option) : Bool
     fun bg_QInputDialog_setOptions_QInputDialog__InputDialogOptions(_self_ : QInputDialog*, options : ::Qt::InputDialog::Options) : Void
@@ -30339,7 +30447,6 @@ module Qt
     fun bg_QItemDelegate_metaObject_(_self_ : QItemDelegate*) : QMetaObject*
     fun bg_QItemDelegate_qt_metacast_const_char_X(_self_ : QItemDelegate*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QItemDelegate_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QItemDelegate*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QItemDelegate_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QItemDelegate_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QItemDelegate__CONSTRUCT_QObject_X(parent : QObject*) : QItemDelegate*
     fun bg_QItemDelegate_hasClipping_(_self_ : QItemDelegate*) : Bool
@@ -30418,7 +30525,6 @@ module Qt
     fun bg_QKeySequenceEdit_metaObject_(_self_ : QKeySequenceEdit*) : QMetaObject*
     fun bg_QKeySequenceEdit_qt_metacast_const_char_X(_self_ : QKeySequenceEdit*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QKeySequenceEdit_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QKeySequenceEdit*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QKeySequenceEdit_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QKeySequenceEdit_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QKeySequenceEdit__CONSTRUCT_QWidget_X(parent : QWidget*) : QKeySequenceEdit*
     fun bg_QKeySequenceEdit__CONSTRUCT_const_QKeySequence_R_QWidget_X(key_sequence : QKeySequence*, parent : QWidget*) : QKeySequenceEdit*
@@ -30528,7 +30634,6 @@ module Qt
     fun bg_QLabel_metaObject_(_self_ : QLabel*) : QMetaObject*
     fun bg_QLabel_qt_metacast_const_char_X(_self_ : QLabel*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QLabel_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QLabel*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QLabel_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QLabel_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QLabel__CONSTRUCT_QWidget_X(parent : QWidget*) : QLabel*
     fun bg_QLabel__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, f : ::Qt::WindowFlags) : QLabel*
@@ -30669,7 +30774,6 @@ module Qt
     fun bg_QLCDNumber_metaObject_(_self_ : QLCDNumber*) : QMetaObject*
     fun bg_QLCDNumber_qt_metacast_const_char_X(_self_ : QLCDNumber*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QLCDNumber_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QLCDNumber*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QLCDNumber_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QLCDNumber_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QLCDNumber__CONSTRUCT_QWidget_X(parent : QWidget*) : QLCDNumber*
     fun bg_QLCDNumber__CONSTRUCT_uint_QWidget_X(num_digits : UInt32, parent : QWidget*) : QLCDNumber*
@@ -30792,7 +30896,6 @@ module Qt
     fun bg_QListView_metaObject_(_self_ : QListView*) : QMetaObject*
     fun bg_QListView_qt_metacast_const_char_X(_self_ : QListView*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QListView_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QListView*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QListView_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QListView_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QListView__CONSTRUCT_QWidget_X(parent : QWidget*) : QListView*
     fun bg_QListView_setMovement_QListView__Movement(_self_ : QListView*, movement : ::Qt::ListView::Movement) : Void
@@ -31063,7 +31166,6 @@ module Qt
     fun bg_QListWidget_metaObject_(_self_ : QListWidget*) : QMetaObject*
     fun bg_QListWidget_qt_metacast_const_char_X(_self_ : QListWidget*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QListWidget_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QListWidget*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QListWidget_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QListWidget_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QListWidget__CONSTRUCT_QWidget_X(parent : QWidget*) : QListWidget*
     fun bg_QListWidget_setSelectionModel_QItemSelectionModel_X(_self_ : QListWidget*, selection_model : QItemSelectionModel*) : Void
@@ -31314,7 +31416,6 @@ module Qt
     fun bg_QMainWindow_metaObject_(_self_ : QMainWindow*) : QMetaObject*
     fun bg_QMainWindow_qt_metacast_const_char_X(_self_ : QMainWindow*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QMainWindow_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QMainWindow*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QMainWindow_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QMainWindow_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QMainWindow__CONSTRUCT_QWidget_X(parent : QWidget*) : QMainWindow*
     fun bg_QMainWindow__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, flags : ::Qt::WindowFlags) : QMainWindow*
@@ -31475,7 +31576,6 @@ module Qt
     fun bg_QMdiArea_metaObject_(_self_ : QMdiArea*) : QMetaObject*
     fun bg_QMdiArea_qt_metacast_const_char_X(_self_ : QMdiArea*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QMdiArea_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QMdiArea*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QMdiArea_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QMdiArea_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QMdiArea__CONSTRUCT_QWidget_X(parent : QWidget*) : QMdiArea*
     fun bg_QMdiArea_sizeHint_(_self_ : QMdiArea*) : QSize
@@ -31490,6 +31590,7 @@ module Qt
     fun bg_QMdiArea_setBackground_const_QBrush_R(_self_ : QMdiArea*, background : QBrush*) : Void
     fun bg_QMdiArea_activationOrder_(_self_ : QMdiArea*) : ::Qt::MdiArea::WindowOrder
     fun bg_QMdiArea_setActivationOrder_QMdiArea__WindowOrder(_self_ : QMdiArea*, order : ::Qt::MdiArea::WindowOrder) : Void
+    fun bg_QMdiArea_setOption_QMdiArea__AreaOption(_self_ : QMdiArea*, option : ::Qt::MdiArea::AreaOption) : Void
     fun bg_QMdiArea_setOption_QMdiArea__AreaOption_bool(_self_ : QMdiArea*, option : ::Qt::MdiArea::AreaOption, on : Bool) : Void
     fun bg_QMdiArea_testOption_QMdiArea__AreaOption(_self_ : QMdiArea*, opton : ::Qt::MdiArea::AreaOption) : Bool
     fun bg_QMdiArea_setViewMode_QMdiArea__ViewMode(_self_ : QMdiArea*, mode : ::Qt::MdiArea::ViewMode) : Void
@@ -31617,7 +31718,6 @@ module Qt
     fun bg_QMdiSubWindow_metaObject_(_self_ : QMdiSubWindow*) : QMetaObject*
     fun bg_QMdiSubWindow_qt_metacast_const_char_X(_self_ : QMdiSubWindow*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QMdiSubWindow_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QMdiSubWindow*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QMdiSubWindow_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QMdiSubWindow_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QMdiSubWindow__CONSTRUCT_QWidget_X(parent : QWidget*) : QMdiSubWindow*
     fun bg_QMdiSubWindow__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, flags : ::Qt::WindowFlags) : QMdiSubWindow*
@@ -31628,6 +31728,7 @@ module Qt
     fun bg_QMdiSubWindow_maximizedButtonsWidget_(_self_ : QMdiSubWindow*) : QWidget*
     fun bg_QMdiSubWindow_maximizedSystemMenuIconWidget_(_self_ : QMdiSubWindow*) : QWidget*
     fun bg_QMdiSubWindow_isShaded_(_self_ : QMdiSubWindow*) : Bool
+    fun bg_QMdiSubWindow_setOption_QMdiSubWindow__SubWindowOption(_self_ : QMdiSubWindow*, option : ::Qt::MdiSubWindow::Option) : Void
     fun bg_QMdiSubWindow_setOption_QMdiSubWindow__SubWindowOption_bool(_self_ : QMdiSubWindow*, option : ::Qt::MdiSubWindow::Option, on : Bool) : Void
     fun bg_QMdiSubWindow_testOption_QMdiSubWindow__SubWindowOption(_self_ : QMdiSubWindow*, unnamed_arg_0 : ::Qt::MdiSubWindow::Option) : Bool
     fun bg_QMdiSubWindow_setKeyboardSingleStep_int(_self_ : QMdiSubWindow*, step : Int32) : Void
@@ -31739,7 +31840,6 @@ module Qt
     fun bg_QMenu_metaObject_(_self_ : QMenu*) : QMetaObject*
     fun bg_QMenu_qt_metacast_const_char_X(_self_ : QMenu*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QMenu_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QMenu*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QMenu_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QMenu_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QMenu__CONSTRUCT_QWidget_X(parent : QWidget*) : QMenu*
     fun bg_QMenu__CONSTRUCT_const_QString_R_QWidget_X(title : CrystalString, parent : QWidget*) : QMenu*
@@ -31900,7 +32000,6 @@ module Qt
     fun bg_QMenuBar_metaObject_(_self_ : QMenuBar*) : QMetaObject*
     fun bg_QMenuBar_qt_metacast_const_char_X(_self_ : QMenuBar*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QMenuBar_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QMenuBar*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QMenuBar_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QMenuBar_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QMenuBar__CONSTRUCT_QWidget_X(parent : QWidget*) : QMenuBar*
     fun bg_QMenuBar_addAction_QAction_X(_self_ : QMenuBar*, action : QAction*) : Void
@@ -31922,6 +32021,7 @@ module Qt
     fun bg_QMenuBar_heightForWidth_int(_self_ : QMenuBar*, width : Int32) : Int32
     fun bg_QMenuBar_actionGeometry_QAction_X(_self_ : QMenuBar*, unnamed_arg_0 : QAction*) : QRect
     fun bg_QMenuBar_actionAt_const_QPoint_R(_self_ : QMenuBar*, unnamed_arg_0 : QPoint) : QAction*
+    fun bg_QMenuBar_setCornerWidget_QWidget_X(_self_ : QMenuBar*, w : QWidget*) : Void
     fun bg_QMenuBar_setCornerWidget_QWidget_X_Qt__Corner(_self_ : QMenuBar*, w : QWidget*, corner : ::Qt::Corner) : Void
     fun bg_QMenuBar_cornerWidget_Qt__Corner(_self_ : QMenuBar*, corner : ::Qt::Corner) : QWidget*
     fun bg_QMenuBar_isNativeMenuBar_(_self_ : QMenuBar*) : Bool
@@ -32027,7 +32127,6 @@ module Qt
     fun bg_QMessageBox_metaObject_(_self_ : QMessageBox*) : QMetaObject*
     fun bg_QMessageBox_qt_metacast_const_char_X(_self_ : QMessageBox*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QMessageBox_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QMessageBox*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QMessageBox_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QMessageBox_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QMessageBox__CONSTRUCT_QWidget_X(parent : QWidget*) : QMessageBox*
     fun bg_QMessageBox__CONSTRUCT_QMessageBox__Icon_const_QString_R_const_QString_R(icon : ::Qt::MessageBox::Icon, title : CrystalString, text : CrystalString) : QMessageBox*
@@ -32215,7 +32314,6 @@ module Qt
     fun bg_QTextEdit_metaObject_(_self_ : QTextEdit*) : QMetaObject*
     fun bg_QTextEdit_qt_metacast_const_char_X(_self_ : QTextEdit*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTextEdit_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTextEdit*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTextEdit_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTextEdit_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTextEdit__CONSTRUCT_QWidget_X(parent : QWidget*) : QTextEdit*
     fun bg_QTextEdit__CONSTRUCT_const_QString_R_QWidget_X(text : CrystalString, parent : QWidget*) : QTextEdit*
@@ -32451,7 +32549,6 @@ module Qt
     fun bg_QPlainTextEdit_metaObject_(_self_ : QPlainTextEdit*) : QMetaObject*
     fun bg_QPlainTextEdit_qt_metacast_const_char_X(_self_ : QPlainTextEdit*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QPlainTextEdit_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QPlainTextEdit*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QPlainTextEdit_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QPlainTextEdit_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QPlainTextEdit__CONSTRUCT_QWidget_X(parent : QWidget*) : QPlainTextEdit*
     fun bg_QPlainTextEdit__CONSTRUCT_const_QString_R_QWidget_X(text : CrystalString, parent : QWidget*) : QPlainTextEdit*
@@ -32664,7 +32761,6 @@ module Qt
     fun bg_QPlainTextDocumentLayout_metaObject_(_self_ : QPlainTextDocumentLayout*) : QMetaObject*
     fun bg_QPlainTextDocumentLayout_qt_metacast_const_char_X(_self_ : QPlainTextDocumentLayout*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QPlainTextDocumentLayout_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QPlainTextDocumentLayout*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QPlainTextDocumentLayout_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QPlainTextDocumentLayout_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QPlainTextDocumentLayout__CONSTRUCT_QTextDocument_X(document : QTextDocument*) : QPlainTextDocumentLayout*
     fun bg_QPlainTextDocumentLayout_draw_QPainter_X_const_QAbstractTextDocumentLayout__PaintContext_R(_self_ : QPlainTextDocumentLayout*, painter : QPainter*, context : QAbstractTextDocumentLayout_PaintContext*) : Void
@@ -32711,7 +32807,6 @@ module Qt
     fun bg_QProgressBar_metaObject_(_self_ : QProgressBar*) : QMetaObject*
     fun bg_QProgressBar_qt_metacast_const_char_X(_self_ : QProgressBar*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QProgressBar_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QProgressBar*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QProgressBar_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QProgressBar_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QProgressBar__CONSTRUCT_QWidget_X(parent : QWidget*) : QProgressBar*
     fun bg_QProgressBar_minimum_(_self_ : QProgressBar*) : Int32
@@ -32838,7 +32933,6 @@ module Qt
     fun bg_QProgressDialog_metaObject_(_self_ : QProgressDialog*) : QMetaObject*
     fun bg_QProgressDialog_qt_metacast_const_char_X(_self_ : QProgressDialog*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QProgressDialog_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QProgressDialog*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QProgressDialog_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QProgressDialog_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QProgressDialog__CONSTRUCT_QWidget_X(parent : QWidget*) : QProgressDialog*
     fun bg_QProgressDialog__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, flags : ::Qt::WindowFlags) : QProgressDialog*
@@ -32978,7 +33072,6 @@ module Qt
     fun bg_QProxyStyle_metaObject_(_self_ : QProxyStyle*) : QMetaObject*
     fun bg_QProxyStyle_qt_metacast_const_char_X(_self_ : QProxyStyle*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QProxyStyle_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QProxyStyle*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QProxyStyle_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QProxyStyle_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QProxyStyle__CONSTRUCT_QStyle_X(style : QStyle*) : QProxyStyle*
     fun bg_QProxyStyle__CONSTRUCT_const_QString_R(key : CrystalString) : QProxyStyle*
@@ -33050,7 +33143,6 @@ module Qt
     fun bg_QRadioButton_metaObject_(_self_ : QRadioButton*) : QMetaObject*
     fun bg_QRadioButton_qt_metacast_const_char_X(_self_ : QRadioButton*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QRadioButton_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QRadioButton*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QRadioButton_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QRadioButton_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QRadioButton__CONSTRUCT_QWidget_X(parent : QWidget*) : QRadioButton*
     fun bg_QRadioButton__CONSTRUCT_const_QString_R_QWidget_X(text : CrystalString, parent : QWidget*) : QRadioButton*
@@ -33159,7 +33251,6 @@ module Qt
     fun bg_QScrollBar_metaObject_(_self_ : QScrollBar*) : QMetaObject*
     fun bg_QScrollBar_qt_metacast_const_char_X(_self_ : QScrollBar*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QScrollBar_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QScrollBar*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QScrollBar_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QScrollBar_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QScrollBar__CONSTRUCT_QWidget_X(parent : QWidget*) : QScrollBar*
     fun bg_QScrollBar__CONSTRUCT_Qt__Orientation_QWidget_X(unnamed_arg_0 : ::Qt::Orientation, parent : QWidget*) : QScrollBar*
@@ -33273,7 +33364,6 @@ module Qt
     fun bg_QScroller_metaObject_(_self_ : QScroller*) : QMetaObject*
     fun bg_QScroller_qt_metacast_const_char_X(_self_ : QScroller*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QScroller_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QScroller*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QScroller_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QScroller_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QScroller_hasScroller_STATIC_QObject_X(target : QObject*) : Bool
     fun bg_QScroller_scroller_STATIC_QObject_X(target : QObject*) : QScroller*
@@ -33290,9 +33380,9 @@ module Qt
     fun bg_QScroller_finalPosition_(_self_ : QScroller*) : QPointF
     fun bg_QScroller_pixelPerMeter_(_self_ : QScroller*) : QPointF
     fun bg_QScroller_scrollerProperties_(_self_ : QScroller*) : QScrollerProperties*
-    fun bg_QScroller_setSnapPositionsX_const_QList_qreal__R(_self_ : QScroller*, positions : ContainerQListQreal*) : Void
+    fun bg_QScroller_setSnapPositionsX_const_QList_qreal__R(_self_ : QScroller*, positions : ContainerQListDouble*) : Void
     fun bg_QScroller_setSnapPositionsX_qreal_qreal(_self_ : QScroller*, first : Float64, interval : Float64) : Void
-    fun bg_QScroller_setSnapPositionsY_const_QList_qreal__R(_self_ : QScroller*, positions : ContainerQListQreal*) : Void
+    fun bg_QScroller_setSnapPositionsY_const_QList_qreal__R(_self_ : QScroller*, positions : ContainerQListDouble*) : Void
     fun bg_QScroller_setSnapPositionsY_qreal_qreal(_self_ : QScroller*, first : Float64, interval : Float64) : Void
     fun bg_QScroller_setScrollerProperties_const_QScrollerProperties_R(_self_ : QScroller*, prop : QScrollerProperties*) : Void
     fun bg_QScroller_scrollTo_const_QPointF_R(_self_ : QScroller*, pos : QPointF) : Void
@@ -33315,11 +33405,8 @@ module Qt
     fun bg_QShortcut_metaObject_(_self_ : QShortcut*) : QMetaObject*
     fun bg_QShortcut_qt_metacast_const_char_X(_self_ : QShortcut*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QShortcut_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QShortcut*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QShortcut_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QShortcut_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QShortcut__CONSTRUCT_QWidget_X(parent : QWidget*) : QShortcut*
-    fun bg_QShortcut__CONSTRUCT_const_QKeySequence_R_QWidget_X(key : QKeySequence*, parent : QWidget*) : QShortcut*
-    fun bg_QShortcut__CONSTRUCT_const_QKeySequence_R_QWidget_X_const_char_X(key : QKeySequence*, parent : QWidget*, member : UInt8*) : QShortcut*
     fun bg_QShortcut__CONSTRUCT_const_QKeySequence_R_QWidget_X_const_char_X_const_char_X_Qt__ShortcutContext(key : QKeySequence*, parent : QWidget*, member : UInt8*, ambiguous_member : UInt8*, shortcut_context : ::Qt::ShortcutContext) : QShortcut*
     fun bg_QShortcut_setKey_const_QKeySequence_R(_self_ : QShortcut*, key : QKeySequence*) : Void
     fun bg_QShortcut_key_(_self_ : QShortcut*) : QKeySequence*
@@ -33357,7 +33444,6 @@ module Qt
     fun bg_QSizeGrip_metaObject_(_self_ : QSizeGrip*) : QMetaObject*
     fun bg_QSizeGrip_qt_metacast_const_char_X(_self_ : QSizeGrip*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSizeGrip_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSizeGrip*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSizeGrip_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSizeGrip_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSizeGrip__CONSTRUCT_QWidget_X(parent : QWidget*) : QSizeGrip*
     fun bg_QSizeGrip_sizeHint_(_self_ : QSizeGrip*) : QSize
@@ -33458,7 +33544,6 @@ module Qt
     fun bg_QSpinBox_metaObject_(_self_ : QSpinBox*) : QMetaObject*
     fun bg_QSpinBox_qt_metacast_const_char_X(_self_ : QSpinBox*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSpinBox_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSpinBox*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSpinBox_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSpinBox_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSpinBox__CONSTRUCT_QWidget_X(parent : QWidget*) : QSpinBox*
     fun bg_QSpinBox_value_(_self_ : QSpinBox*) : Int32
@@ -33595,7 +33680,6 @@ module Qt
     fun bg_QDoubleSpinBox_metaObject_(_self_ : QDoubleSpinBox*) : QMetaObject*
     fun bg_QDoubleSpinBox_qt_metacast_const_char_X(_self_ : QDoubleSpinBox*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QDoubleSpinBox_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QDoubleSpinBox*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QDoubleSpinBox_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QDoubleSpinBox_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QDoubleSpinBox__CONSTRUCT_QWidget_X(parent : QWidget*) : QDoubleSpinBox*
     fun bg_QDoubleSpinBox_value_(_self_ : QDoubleSpinBox*) : Float64
@@ -33732,7 +33816,6 @@ module Qt
     fun bg_QSplashScreen_metaObject_(_self_ : QSplashScreen*) : QMetaObject*
     fun bg_QSplashScreen_qt_metacast_const_char_X(_self_ : QSplashScreen*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSplashScreen_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSplashScreen*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSplashScreen_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSplashScreen_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSplashScreen__CONSTRUCT_() : QSplashScreen*
     fun bg_QSplashScreen__CONSTRUCT_const_QPixmap_R(pixmap : QPixmap*) : QSplashScreen*
@@ -33850,7 +33933,6 @@ module Qt
     fun bg_QSplitter_metaObject_(_self_ : QSplitter*) : QMetaObject*
     fun bg_QSplitter_qt_metacast_const_char_X(_self_ : QSplitter*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSplitter_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSplitter*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSplitter_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSplitter_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSplitter__CONSTRUCT_QWidget_X(parent : QWidget*) : QSplitter*
     fun bg_QSplitter__CONSTRUCT_Qt__Orientation_QWidget_X(unnamed_arg_0 : ::Qt::Orientation, parent : QWidget*) : QSplitter*
@@ -33983,7 +34065,6 @@ module Qt
     fun bg_QSplitterHandle_metaObject_(_self_ : QSplitterHandle*) : QMetaObject*
     fun bg_QSplitterHandle_qt_metacast_const_char_X(_self_ : QSplitterHandle*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSplitterHandle_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSplitterHandle*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSplitterHandle_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSplitterHandle_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSplitterHandle__CONSTRUCT_Qt__Orientation_QSplitter_X(o : ::Qt::Orientation, parent : QSplitter*) : QSplitterHandle*
     fun bg_QSplitterHandle_setOrientation_Qt__Orientation(_self_ : QSplitterHandle*, o : ::Qt::Orientation) : Void
@@ -34090,7 +34171,6 @@ module Qt
     fun bg_QStackedLayout_metaObject_(_self_ : QStackedLayout*) : QMetaObject*
     fun bg_QStackedLayout_qt_metacast_const_char_X(_self_ : QStackedLayout*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QStackedLayout_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QStackedLayout*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QStackedLayout_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QStackedLayout_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QStackedLayout__CONSTRUCT_() : QStackedLayout*
     fun bg_QStackedLayout__CONSTRUCT_QWidget_X(parent : QWidget*) : QStackedLayout*
@@ -34132,6 +34212,8 @@ module Qt
     fun bg_QObject_customEvent_QEvent_X(_self_ : QStackedLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_const_QMetaMethod_R(_self_ : QStackedLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_const_QMetaMethod_R(_self_ : QStackedLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_minimumHeightForWidth_int(_self_ : QStackedLayout*, unnamed_arg_0 : Int32) : Int32
+    fun bg_QLayout_spacerItem_(_self_ : QStackedLayout*) : QSpacerItem*
     fun bg_QStackedLayout_CONNECT_widgetRemoved_Qt__ConnectionType_CrystalProc_void__int_(_self_ : QStackedLayout*, type : ::Qt::ConnectionType, _proc_ : CrystalProc) : QMetaObjectConnection*
     fun bg_QStackedLayout_CONNECT_currentChanged_Qt__ConnectionType_CrystalProc_void__int_(_self_ : QStackedLayout*, type : ::Qt::ConnectionType, _proc_ : CrystalProc) : QMetaObjectConnection*
     fun bg_QStackedLayout_widget_SUPER_(_self_ : QStackedLayout*) : QWidget*
@@ -34159,12 +34241,13 @@ module Qt
     fun bg_QObject_customEvent_SUPER_QEvent_X(_self_ : QStackedLayout*, event : QEvent*) : Void
     fun bg_QObject_connectNotify_SUPER_const_QMetaMethod_R(_self_ : QStackedLayout*, signal : QMetaMethod*) : Void
     fun bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(_self_ : QStackedLayout*, signal : QMetaMethod*) : Void
+    fun bg_QLayout_minimumHeightForWidth_SUPER_int(_self_ : QStackedLayout*, unnamed_arg_0 : Int32) : Int32
+    fun bg_QLayout_spacerItem_SUPER_(_self_ : QStackedLayout*) : QSpacerItem*
     fun bg_BgInherit_QStackedLayout_JUMPTABLE_BgJumptable_QStackedLayout_R(_self_ : QStackedLayout*, table : BgJumptable_QStackedLayout*) : Void
     fun bg_BgInherit_QStackedLayout_SET_META_BindgenQtMetaObject(_self_ : QStackedLayout*, meta : Void*) : Void
     fun bg_QStackedWidget_metaObject_(_self_ : QStackedWidget*) : QMetaObject*
     fun bg_QStackedWidget_qt_metacast_const_char_X(_self_ : QStackedWidget*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QStackedWidget_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QStackedWidget*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QStackedWidget_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QStackedWidget_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QStackedWidget__CONSTRUCT_QWidget_X(parent : QWidget*) : QStackedWidget*
     fun bg_QStackedWidget_addWidget_QWidget_X(_self_ : QStackedWidget*, w : QWidget*) : Int32
@@ -34279,7 +34362,6 @@ module Qt
     fun bg_QStatusBar_metaObject_(_self_ : QStatusBar*) : QMetaObject*
     fun bg_QStatusBar_qt_metacast_const_char_X(_self_ : QStatusBar*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QStatusBar_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QStatusBar*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QStatusBar_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QStatusBar_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QStatusBar__CONSTRUCT_QWidget_X(parent : QWidget*) : QStatusBar*
     fun bg_QStatusBar_addWidget_QWidget_X_int(_self_ : QStatusBar*, widget : QWidget*, stretch : Int32) : Void
@@ -34394,7 +34476,6 @@ module Qt
     fun bg_QStyledItemDelegate_metaObject_(_self_ : QStyledItemDelegate*) : QMetaObject*
     fun bg_QStyledItemDelegate_qt_metacast_const_char_X(_self_ : QStyledItemDelegate*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QStyledItemDelegate_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QStyledItemDelegate*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QStyledItemDelegate_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QStyledItemDelegate_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QStyledItemDelegate__CONSTRUCT_QObject_X(parent : QObject*) : QStyledItemDelegate*
     fun bg_QStyledItemDelegate_paint_QPainter_X_const_QStyleOptionViewItem_R_const_QModelIndex_R(_self_ : QStyledItemDelegate*, painter : QPainter*, option : QStyleOptionViewItem*, index : QModelIndex*) : Void
@@ -34447,7 +34528,6 @@ module Qt
     fun bg_QSystemTrayIcon_metaObject_(_self_ : QSystemTrayIcon*) : QMetaObject*
     fun bg_QSystemTrayIcon_qt_metacast_const_char_X(_self_ : QSystemTrayIcon*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QSystemTrayIcon_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QSystemTrayIcon*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QSystemTrayIcon_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QSystemTrayIcon_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QSystemTrayIcon__CONSTRUCT_QObject_X(parent : QObject*) : QSystemTrayIcon*
     fun bg_QSystemTrayIcon__CONSTRUCT_const_QIcon_R_QObject_X(icon : QIcon*, parent : QObject*) : QSystemTrayIcon*
@@ -34490,7 +34570,6 @@ module Qt
     fun bg_QTableView_metaObject_(_self_ : QTableView*) : QMetaObject*
     fun bg_QTableView_qt_metacast_const_char_X(_self_ : QTableView*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTableView_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTableView*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTableView_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTableView_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTableView__CONSTRUCT_QWidget_X(parent : QWidget*) : QTableView*
     fun bg_QTableView_setModel_QAbstractItemModel_X(_self_ : QTableView*, model : QAbstractItemModel*) : Void
@@ -34776,13 +34855,13 @@ module Qt
     fun bg_QTableWidgetItem_clone_SUPER_(_self_ : QTableWidgetItem*) : QTableWidgetItem*
     fun bg_QTableWidgetItem_data_SUPER_int(_self_ : QTableWidgetItem*, role : Int32) : CrystalVariant
     fun bg_QTableWidgetItem_setData_SUPER_int_const_QVariant_R(_self_ : QTableWidgetItem*, role : Int32, value : CrystalVariant) : Void
+    fun bg_QTableWidgetItem__OPERATOR_lt_SUPER_const_QTableWidgetItem_R(_self_ : QTableWidgetItem*, other : QTableWidgetItem*) : Bool
     fun bg_QTableWidgetItem_read_SUPER_QDataStream_R(_self_ : QTableWidgetItem*, in_ : QDataStream*) : Void
     fun bg_QTableWidgetItem_write_SUPER_QDataStream_R(_self_ : QTableWidgetItem*, out_ : QDataStream*) : Void
     fun bg_BgInherit_QTableWidgetItem_JUMPTABLE_BgJumptable_QTableWidgetItem_R(_self_ : QTableWidgetItem*, table : BgJumptable_QTableWidgetItem*) : Void
     fun bg_QTableWidget_metaObject_(_self_ : QTableWidget*) : QMetaObject*
     fun bg_QTableWidget_qt_metacast_const_char_X(_self_ : QTableWidget*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTableWidget_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTableWidget*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTableWidget_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTableWidget_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTableWidget__CONSTRUCT_QWidget_X(parent : QWidget*) : QTableWidget*
     fun bg_QTableWidget__CONSTRUCT_int_int_QWidget_X(rows : Int32, columns : Int32, parent : QWidget*) : QTableWidget*
@@ -35063,7 +35142,6 @@ module Qt
     fun bg_QTextBrowser_metaObject_(_self_ : QTextBrowser*) : QMetaObject*
     fun bg_QTextBrowser_qt_metacast_const_char_X(_self_ : QTextBrowser*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTextBrowser_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTextBrowser*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTextBrowser_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTextBrowser_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTextBrowser__CONSTRUCT_QWidget_X(parent : QWidget*) : QTextBrowser*
     fun bg_QTextBrowser_source_(_self_ : QTextBrowser*) : QUrl*
@@ -35221,7 +35299,6 @@ module Qt
     fun bg_QToolBar_metaObject_(_self_ : QToolBar*) : QMetaObject*
     fun bg_QToolBar_qt_metacast_const_char_X(_self_ : QToolBar*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QToolBar_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QToolBar*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QToolBar_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QToolBar_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QToolBar__CONSTRUCT_const_QString_R_QWidget_X(title : CrystalString, parent : QWidget*) : QToolBar*
     fun bg_QToolBar__CONSTRUCT_QWidget_X(parent : QWidget*) : QToolBar*
@@ -35369,7 +35446,6 @@ module Qt
     fun bg_QToolBox_metaObject_(_self_ : QToolBox*) : QMetaObject*
     fun bg_QToolBox_qt_metacast_const_char_X(_self_ : QToolBox*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QToolBox_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QToolBox*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QToolBox_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QToolBox_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QToolBox__CONSTRUCT_QWidget_X(parent : QWidget*) : QToolBox*
     fun bg_QToolBox__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, f : ::Qt::WindowFlags) : QToolBox*
@@ -35497,7 +35573,6 @@ module Qt
     fun bg_QToolButton_metaObject_(_self_ : QToolButton*) : QMetaObject*
     fun bg_QToolButton_qt_metacast_const_char_X(_self_ : QToolButton*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QToolButton_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QToolButton*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QToolButton_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QToolButton_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QToolButton__CONSTRUCT_QWidget_X(parent : QWidget*) : QToolButton*
     fun bg_QToolButton_sizeHint_(_self_ : QToolButton*) : QSize
@@ -35631,7 +35706,6 @@ module Qt
     fun bg_QTreeView_metaObject_(_self_ : QTreeView*) : QMetaObject*
     fun bg_QTreeView_qt_metacast_const_char_X(_self_ : QTreeView*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTreeView_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTreeView*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTreeView_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTreeView_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTreeView__CONSTRUCT_QWidget_X(parent : QWidget*) : QTreeView*
     fun bg_QTreeView_setModel_QAbstractItemModel_X(_self_ : QTreeView*, model : QAbstractItemModel*) : Void
@@ -35899,7 +35973,6 @@ module Qt
     fun bg_QTreeWidgetItem__CONSTRUCT_QTreeWidgetItem_X_int(parent : QTreeWidgetItem*, type : Int32) : QTreeWidgetItem*
     fun bg_QTreeWidgetItem__CONSTRUCT_QTreeWidgetItem_X_const_QStringList_R_int(parent : QTreeWidgetItem*, strings : ContainerQListQString*, type : Int32) : QTreeWidgetItem*
     fun bg_QTreeWidgetItem__CONSTRUCT_QTreeWidgetItem_X_QTreeWidgetItem_X_int(parent : QTreeWidgetItem*, after : QTreeWidgetItem*, type : Int32) : QTreeWidgetItem*
-    fun bg_QTreeWidgetItem__COPY_const_QTreeWidgetItem_R(other : QTreeWidgetItem*) : QTreeWidgetItem*
     fun bg_QTreeWidgetItem_clone_(_self_ : QTreeWidgetItem*) : QTreeWidgetItem*
     fun bg_QTreeWidgetItem_treeWidget_(_self_ : QTreeWidgetItem*) : QTreeWidget*
     fun bg_QTreeWidgetItem_setSelected_bool(_self_ : QTreeWidgetItem*, select_ : Bool) : Void
@@ -35962,13 +36035,13 @@ module Qt
     fun bg_QTreeWidgetItem_clone_SUPER_(_self_ : QTreeWidgetItem*) : QTreeWidgetItem*
     fun bg_QTreeWidgetItem_data_SUPER_int_int(_self_ : QTreeWidgetItem*, column : Int32, role : Int32) : CrystalVariant
     fun bg_QTreeWidgetItem_setData_SUPER_int_int_const_QVariant_R(_self_ : QTreeWidgetItem*, column : Int32, role : Int32, value : CrystalVariant) : Void
+    fun bg_QTreeWidgetItem__OPERATOR_lt_SUPER_const_QTreeWidgetItem_R(_self_ : QTreeWidgetItem*, other : QTreeWidgetItem*) : Bool
     fun bg_QTreeWidgetItem_read_SUPER_QDataStream_R(_self_ : QTreeWidgetItem*, in_ : QDataStream*) : Void
     fun bg_QTreeWidgetItem_write_SUPER_QDataStream_R(_self_ : QTreeWidgetItem*, out_ : QDataStream*) : Void
     fun bg_BgInherit_QTreeWidgetItem_JUMPTABLE_BgJumptable_QTreeWidgetItem_R(_self_ : QTreeWidgetItem*, table : BgJumptable_QTreeWidgetItem*) : Void
     fun bg_QTreeWidget_metaObject_(_self_ : QTreeWidget*) : QMetaObject*
     fun bg_QTreeWidget_qt_metacast_const_char_X(_self_ : QTreeWidget*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QTreeWidget_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QTreeWidget*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QTreeWidget_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QTreeWidget_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QTreeWidget__CONSTRUCT_QWidget_X(parent : QWidget*) : QTreeWidget*
     fun bg_QTreeWidget_columnCount_(_self_ : QTreeWidget*) : Int32
@@ -36230,7 +36303,6 @@ module Qt
     fun bg_QUndoGroup_metaObject_(_self_ : QUndoGroup*) : QMetaObject*
     fun bg_QUndoGroup_qt_metacast_const_char_X(_self_ : QUndoGroup*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QUndoGroup_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QUndoGroup*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QUndoGroup_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QUndoGroup_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QUndoGroup__CONSTRUCT_QObject_X(parent : QObject*) : QUndoGroup*
     fun bg_QUndoGroup_addStack_QUndoStack_X(_self_ : QUndoGroup*, stack : QUndoStack*) : Void
@@ -36301,7 +36373,6 @@ module Qt
     fun bg_QUndoStack_metaObject_(_self_ : QUndoStack*) : QMetaObject*
     fun bg_QUndoStack_qt_metacast_const_char_X(_self_ : QUndoStack*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QUndoStack_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QUndoStack*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QUndoStack_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QUndoStack_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QUndoStack__CONSTRUCT_QObject_X(parent : QObject*) : QUndoStack*
     fun bg_QUndoStack_clear_(_self_ : QUndoStack*) : Void
@@ -36363,7 +36434,6 @@ module Qt
     fun bg_QUndoView_metaObject_(_self_ : QUndoView*) : QMetaObject*
     fun bg_QUndoView_qt_metacast_const_char_X(_self_ : QUndoView*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QUndoView_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QUndoView*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QUndoView_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QUndoView_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QUndoView__CONSTRUCT_QWidget_X(parent : QWidget*) : QUndoView*
     fun bg_QUndoView__CONSTRUCT_QUndoStack_X_QWidget_X(stack : QUndoStack*, parent : QWidget*) : QUndoView*
@@ -36566,7 +36636,6 @@ module Qt
     fun bg_QWidgetAction_metaObject_(_self_ : QWidgetAction*) : QMetaObject*
     fun bg_QWidgetAction_qt_metacast_const_char_X(_self_ : QWidgetAction*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QWidgetAction_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QWidgetAction*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QWidgetAction_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QWidgetAction_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QWidgetAction__CONSTRUCT_QObject_X(parent : QObject*) : QWidgetAction*
     fun bg_QWidgetAction_setDefaultWidget_QWidget_X(_self_ : QWidgetAction*, w : QWidget*) : Void
@@ -36598,7 +36667,6 @@ module Qt
     fun bg_QWizard_metaObject_(_self_ : QWizard*) : QMetaObject*
     fun bg_QWizard_qt_metacast_const_char_X(_self_ : QWizard*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QWizard_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QWizard*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QWizard_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QWizard_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QWizard__CONSTRUCT_QWidget_X(parent : QWidget*) : QWizard*
     fun bg_QWizard__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, flags : ::Qt::WindowFlags) : QWizard*
@@ -36619,6 +36687,7 @@ module Qt
     fun bg_QWizard_field_const_QString_R(_self_ : QWizard*, name : CrystalString) : CrystalVariant
     fun bg_QWizard_setWizardStyle_QWizard__WizardStyle(_self_ : QWizard*, style : ::Qt::Wizard::Style) : Void
     fun bg_QWizard_wizardStyle_(_self_ : QWizard*) : ::Qt::Wizard::Style
+    fun bg_QWizard_setOption_QWizard__WizardOption(_self_ : QWizard*, option : ::Qt::Wizard::Option) : Void
     fun bg_QWizard_setOption_QWizard__WizardOption_bool(_self_ : QWizard*, option : ::Qt::Wizard::Option, on : Bool) : Void
     fun bg_QWizard_testOption_QWizard__WizardOption(_self_ : QWizard*, option : ::Qt::Wizard::Option) : Bool
     fun bg_QWizard_setOptions_QWizard__WizardOptions(_self_ : QWizard*, options : ::Qt::Wizard::Options) : Void
@@ -36764,7 +36833,6 @@ module Qt
     fun bg_QWizardPage_metaObject_(_self_ : QWizardPage*) : QMetaObject*
     fun bg_QWizardPage_qt_metacast_const_char_X(_self_ : QWizardPage*, unnamed_arg_0 : UInt8*) : Void*
     fun bg_QWizardPage_qt_metacall_QMetaObject__Call_int_void_XX(_self_ : QWizardPage*, unnamed_arg_0 : ::Qt::MetaObjectCall, unnamed_arg_1 : Int32, unnamed_arg_2 : Void**) : Int32
-    fun bg_QWizardPage_tr_STATIC_const_char_X(s : UInt8*) : CrystalString
     fun bg_QWizardPage_tr_STATIC_const_char_X_const_char_X_int(s : UInt8*, c : UInt8*, n : Int32) : CrystalString
     fun bg_QWizardPage__CONSTRUCT_QWidget_X(parent : QWidget*) : QWizardPage*
     fun bg_QWizardPage_setTitle_const_QString_R(_self_ : QWizardPage*, title : CrystalString) : Void
@@ -36787,8 +36855,6 @@ module Qt
     fun bg_QWizardPage_completeChanged_(_self_ : QWizardPage*) : Void
     fun bg_QWizardPage_setField_const_QString_R_const_QVariant_R(_self_ : QWizardPage*, name : CrystalString, value : CrystalVariant) : Void
     fun bg_QWizardPage_field_const_QString_R(_self_ : QWizardPage*, name : CrystalString) : CrystalVariant
-    fun bg_QWizardPage_registerField_const_QString_R_QWidget_X(_self_ : QWizardPage*, name : CrystalString, widget : QWidget*) : Void
-    fun bg_QWizardPage_registerField_const_QString_R_QWidget_X_const_char_X(_self_ : QWizardPage*, name : CrystalString, widget : QWidget*, property : UInt8*) : Void
     fun bg_QWizardPage_registerField_const_QString_R_QWidget_X_const_char_X_const_char_X(_self_ : QWizardPage*, name : CrystalString, widget : QWidget*, property : UInt8*, changed_signal : UInt8*) : Void
     fun bg_QWizardPage_wizard_(_self_ : QWizardPage*) : QWizard*
     fun bg_QWizardPage_staticMetaObject_STATIC_GETTER_() : QMetaObject*
@@ -36924,18 +36990,18 @@ module Qt
     fun bg____Container_QPair_int__int__first_Container_QPair_int__int__R(pair : ContainerQPairIntInt*) : Int32
     fun bg____Container_QPair_int__int__second_Container_QPair_int__int__R(pair : ContainerQPairIntInt*) : Int32
     fun bg____Container_QPair_int__int__set_Container_QPair_int__int__R_int_int(pair : ContainerQPairIntInt*, first : Int32, second : Int32) : Void
-    fun bg_Container_QPair_qreal__QPointF___CONSTRUCT_() : ContainerQPairQrealQPointF*
-    fun bg____Container_QPair_qreal__QPointF__first_Container_QPair_qreal__QPointF__R(pair : ContainerQPairQrealQPointF*) : Float64
-    fun bg____Container_QPair_qreal__QPointF__second_Container_QPair_qreal__QPointF__R(pair : ContainerQPairQrealQPointF*) : QPointF
-    fun bg____Container_QPair_qreal__QPointF__set_Container_QPair_qreal__QPointF__R_qreal_QPointF(pair : ContainerQPairQrealQPointF*, first : Float64, second : QPointF) : Void
-    fun bg_Container_QPair_qreal__qreal___CONSTRUCT_() : ContainerQPairQrealQreal*
-    fun bg____Container_QPair_qreal__qreal__first_Container_QPair_qreal__qreal__R(pair : ContainerQPairQrealQreal*) : Float64
-    fun bg____Container_QPair_qreal__qreal__second_Container_QPair_qreal__qreal__R(pair : ContainerQPairQrealQreal*) : Float64
-    fun bg____Container_QPair_qreal__qreal__set_Container_QPair_qreal__qreal__R_qreal_qreal(pair : ContainerQPairQrealQreal*, first : Float64, second : Float64) : Void
-    fun bg_Container_QList_qreal___CONSTRUCT_() : ContainerQListQreal*
-    fun bg_Container_QList_qreal__at_int(_self_ : ContainerQListQreal*, index : Int32) : Float64
-    fun bg_Container_QList_qreal__push_back_qreal(_self_ : ContainerQListQreal*, value : Float64) : Void
-    fun bg_Container_QList_qreal__size_(_self_ : ContainerQListQreal*) : Int32
+    fun bg_Container_QPair_double__QPointF___CONSTRUCT_() : ContainerQPairDoubleQPointF*
+    fun bg____Container_QPair_double__QPointF__first_Container_QPair_double__QPointF__R(pair : ContainerQPairDoubleQPointF*) : Float64
+    fun bg____Container_QPair_double__QPointF__second_Container_QPair_double__QPointF__R(pair : ContainerQPairDoubleQPointF*) : QPointF
+    fun bg____Container_QPair_double__QPointF__set_Container_QPair_double__QPointF__R_double_QPointF(pair : ContainerQPairDoubleQPointF*, first : Float64, second : QPointF) : Void
+    fun bg_Container_QPair_double__double___CONSTRUCT_() : ContainerQPairDoubleDouble*
+    fun bg____Container_QPair_double__double__first_Container_QPair_double__double__R(pair : ContainerQPairDoubleDouble*) : Float64
+    fun bg____Container_QPair_double__double__second_Container_QPair_double__double__R(pair : ContainerQPairDoubleDouble*) : Float64
+    fun bg____Container_QPair_double__double__set_Container_QPair_double__double__R_double_double(pair : ContainerQPairDoubleDouble*, first : Float64, second : Float64) : Void
+    fun bg_Container_QList_double___CONSTRUCT_() : ContainerQListDouble*
+    fun bg_Container_QList_double__at_int(_self_ : ContainerQListDouble*, index : Int32) : Float64
+    fun bg_Container_QList_double__push_back_double(_self_ : ContainerQListDouble*, value : Float64) : Void
+    fun bg_Container_QList_double__size_(_self_ : ContainerQListDouble*) : Int32
     fun bg_Container_QList_QByteArray___CONSTRUCT_() : ContainerQListQByteArray*
     fun bg_Container_QList_QByteArray__at_int(_self_ : ContainerQListQByteArray*, index : Int32) : CrystalString
     fun bg_Container_QList_QByteArray__push_back_QByteArray(_self_ : ContainerQListQByteArray*, value : CrystalString) : Void
@@ -37237,10 +37303,10 @@ module Qt
     fun bg_Container_QVector_QPoint__at_int(_self_ : ContainerQVectorQPoint*, index : Int32) : QPoint
     fun bg_Container_QVector_QPoint__push_back_QPoint(_self_ : ContainerQVectorQPoint*, value : QPoint) : Void
     fun bg_Container_QVector_QPoint__size_(_self_ : ContainerQVectorQPoint*) : Int32
-    fun bg_Container_QVector_qreal___CONSTRUCT_() : ContainerQVectorQreal*
-    fun bg_Container_QVector_qreal__at_int(_self_ : ContainerQVectorQreal*, index : Int32) : Float64
-    fun bg_Container_QVector_qreal__push_back_qreal(_self_ : ContainerQVectorQreal*, value : Float64) : Void
-    fun bg_Container_QVector_qreal__size_(_self_ : ContainerQVectorQreal*) : Int32
+    fun bg_Container_QVector_double___CONSTRUCT_() : ContainerQVectorDouble*
+    fun bg_Container_QVector_double__at_int(_self_ : ContainerQVectorDouble*, index : Int32) : Float64
+    fun bg_Container_QVector_double__push_back_double(_self_ : ContainerQVectorDouble*, value : Float64) : Void
+    fun bg_Container_QVector_double__size_(_self_ : ContainerQVectorDouble*) : Int32
     fun bg_Container_QVector_QTextLength___CONSTRUCT_() : ContainerQVectorQTextLength*
     fun bg_Container_QVector_QTextLength__at_int(_self_ : ContainerQVectorQTextLength*, index : Int32) : QTextLength*
     fun bg_Container_QVector_QTextLength__push_back_QTextLength(_self_ : ContainerQVectorQTextLength*, value : QTextLength*) : Void
@@ -37347,14 +37413,14 @@ module Qt
     fun bg_Container_QList_QPair_QString__QString____at_int(_self_ : ContainerQListQPairQStringQString*, index : Int32) : ContainerQPairQStringQString*
     fun bg_Container_QList_QPair_QString__QString____push_back_QPair_QString__QString_(_self_ : ContainerQListQPairQStringQString*, value : ContainerQPairQStringQString*) : Void
     fun bg_Container_QList_QPair_QString__QString____size_(_self_ : ContainerQListQPairQStringQString*) : Int32
-    fun bg_Container_QList_QPair_qreal__QPointF_____CONSTRUCT_() : ContainerQListQPairQrealQPointF*
-    fun bg_Container_QList_QPair_qreal__QPointF____at_int(_self_ : ContainerQListQPairQrealQPointF*, index : Int32) : ContainerQPairQrealQPointF*
-    fun bg_Container_QList_QPair_qreal__QPointF____push_back_QPair_qreal__QPointF_(_self_ : ContainerQListQPairQrealQPointF*, value : ContainerQPairQrealQPointF*) : Void
-    fun bg_Container_QList_QPair_qreal__QPointF____size_(_self_ : ContainerQListQPairQrealQPointF*) : Int32
-    fun bg_Container_QList_QPair_qreal__qreal_____CONSTRUCT_() : ContainerQListQPairQrealQreal*
-    fun bg_Container_QList_QPair_qreal__qreal____at_int(_self_ : ContainerQListQPairQrealQreal*, index : Int32) : ContainerQPairQrealQreal*
-    fun bg_Container_QList_QPair_qreal__qreal____push_back_QPair_qreal__qreal_(_self_ : ContainerQListQPairQrealQreal*, value : ContainerQPairQrealQreal*) : Void
-    fun bg_Container_QList_QPair_qreal__qreal____size_(_self_ : ContainerQListQPairQrealQreal*) : Int32
+    fun bg_Container_QList_QPair_double__QPointF_____CONSTRUCT_() : ContainerQListQPairDoubleQPointF*
+    fun bg_Container_QList_QPair_double__QPointF____at_int(_self_ : ContainerQListQPairDoubleQPointF*, index : Int32) : ContainerQPairDoubleQPointF*
+    fun bg_Container_QList_QPair_double__QPointF____push_back_QPair_double__QPointF_(_self_ : ContainerQListQPairDoubleQPointF*, value : ContainerQPairDoubleQPointF*) : Void
+    fun bg_Container_QList_QPair_double__QPointF____size_(_self_ : ContainerQListQPairDoubleQPointF*) : Int32
+    fun bg_Container_QList_QPair_double__double_____CONSTRUCT_() : ContainerQListQPairDoubleDouble*
+    fun bg_Container_QList_QPair_double__double____at_int(_self_ : ContainerQListQPairDoubleDouble*, index : Int32) : ContainerQPairDoubleDouble*
+    fun bg_Container_QList_QPair_double__double____push_back_QPair_double__double_(_self_ : ContainerQListQPairDoubleDouble*, value : ContainerQPairDoubleDouble*) : Void
+    fun bg_Container_QList_QPair_double__double____size_(_self_ : ContainerQListQPairDoubleDouble*) : Int32
     fun bg_Container_QVector_QPair_double__QVariant_____CONSTRUCT_() : ContainerQVectorQPairDoubleQVariant*
     fun bg_Container_QVector_QPair_double__QVariant____at_int(_self_ : ContainerQVectorQPairDoubleQVariant*, index : Int32) : ContainerQPairDoubleQVariant*
     fun bg_Container_QVector_QPair_double__QVariant____push_back_QPair_double__QVariant_(_self_ : ContainerQVectorQPairDoubleQVariant*, value : ContainerQPairDoubleQVariant*) : Void
@@ -39235,11 +39301,7 @@ module Qt
       Binding.bg_QObject_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QObject_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QObject_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -39397,23 +39459,11 @@ module Qt
       Binding.bg_QObject_disconnect_STATIC_const_QObject_X_const_QMetaMethod_R_const_QObject_X_const_QMetaMethod_R((sender.try(&.to_unsafe) || Pointer(Binding::QObject).null), signal, (receiver.try(&.to_unsafe) || Pointer(Binding::QObject).null), member)
     end
     
-    def disconnect() : Bool
-      Binding.bg_QObject_disconnect_(self)
-    end
-    
-    def disconnect(signal : UInt8*, receiver : Object? = nil) : Bool
-      Binding.bg_QObject_disconnect_const_char_X_const_QObject_X(self, signal, (receiver.try(&.to_unsafe) || Pointer(Binding::QObject).null))
-    end
-    
-    def disconnect(signal : UInt8*, receiver : Object?, member : UInt8*) : Bool
+    def disconnect(signal : UInt8*? = nil, receiver : Object? = nil, member : UInt8*? = nil) : Bool
       Binding.bg_QObject_disconnect_const_char_X_const_QObject_X_const_char_X(self, signal, (receiver.try(&.to_unsafe) || Pointer(Binding::QObject).null), member)
     end
     
-    def disconnect(receiver : Object) : Bool
-      Binding.bg_QObject_disconnect_const_QObject_X(self, (receiver.try(&.to_unsafe) || Pointer(Binding::QObject).null))
-    end
-    
-    def disconnect(receiver : Object, member : UInt8*) : Bool
+    def disconnect(receiver : Object, member : UInt8*? = nil) : Bool
       Binding.bg_QObject_disconnect_const_QObject_X_const_char_X(self, (receiver.try(&.to_unsafe) || Pointer(Binding::QObject).null), member)
     end
     
@@ -39545,381 +39595,381 @@ module Qt
       {% if T == Object %}
         self
       {% elsif T == AbstractAnimation %}
-        Binding.bg_QObject_CAST_AbstractAnimation_(self).try {|ptr| AbstractAnimation.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractAnimation_(self).try {|ptr| AbstractAnimation.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AnimationDriver %}
-        Binding.bg_QObject_CAST_AnimationDriver_(self).try {|ptr| AnimationDriver.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAnimationDriver_(self).try {|ptr| AnimationDriver.bg_discover(ptr) unless ptr.null?}
       {% elsif T == EventLoop %}
-        Binding.bg_QObject_CAST_EventLoop_(self).try {|ptr| EventLoop.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QEventLoop_(self).try {|ptr| EventLoop.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractEventDispatcher %}
-        Binding.bg_QObject_CAST_AbstractEventDispatcher_(self).try {|ptr| AbstractEventDispatcher.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractEventDispatcher_(self).try {|ptr| AbstractEventDispatcher.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractItemModel %}
-        Binding.bg_QObject_CAST_AbstractItemModel_(self).try {|ptr| AbstractItemModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractItemModel_(self).try {|ptr| AbstractItemModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractTableModel %}
-        Binding.bg_QObject_CAST_AbstractTableModel_(self).try {|ptr| AbstractTableModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractTableModel_(self).try {|ptr| AbstractTableModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractListModel %}
-        Binding.bg_QObject_CAST_AbstractListModel_(self).try {|ptr| AbstractListModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractListModel_(self).try {|ptr| AbstractListModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractProxyModel %}
-        Binding.bg_QObject_CAST_AbstractProxyModel_(self).try {|ptr| AbstractProxyModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractProxyModel_(self).try {|ptr| AbstractProxyModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AnimationGroup %}
-        Binding.bg_QObject_CAST_AnimationGroup_(self).try {|ptr| AnimationGroup.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAnimationGroup_(self).try {|ptr| AnimationGroup.bg_discover(ptr) unless ptr.null?}
       {% elsif T == IODevice %}
-        Binding.bg_QObject_CAST_IODevice_(self).try {|ptr| IODevice.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QIODevice_(self).try {|ptr| IODevice.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Buffer %}
-        Binding.bg_QObject_CAST_Buffer_(self).try {|ptr| Buffer.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QBuffer_(self).try {|ptr| Buffer.bg_discover(ptr) unless ptr.null?}
       {% elsif T == CoreApplication %}
-        Binding.bg_QObject_CAST_CoreApplication_(self).try {|ptr| CoreApplication.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QCoreApplication_(self).try {|ptr| CoreApplication.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ConcatenateTablesProxyModel %}
-        Binding.bg_QObject_CAST_ConcatenateTablesProxyModel_(self).try {|ptr| ConcatenateTablesProxyModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QConcatenateTablesProxyModel_(self).try {|ptr| ConcatenateTablesProxyModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FileDevice %}
-        Binding.bg_QObject_CAST_FileDevice_(self).try {|ptr| FileDevice.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QFileDevice_(self).try {|ptr| FileDevice.bg_discover(ptr) unless ptr.null?}
       {% elsif T == File %}
-        Binding.bg_QObject_CAST_File_(self).try {|ptr| File.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QFile_(self).try {|ptr| File.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FileSelector %}
-        Binding.bg_QObject_CAST_FileSelector_(self).try {|ptr| FileSelector.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QFileSelector_(self).try {|ptr| FileSelector.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FileSystemWatcher %}
-        Binding.bg_QObject_CAST_FileSystemWatcher_(self).try {|ptr| FileSystemWatcher.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QFileSystemWatcher_(self).try {|ptr| FileSystemWatcher.bg_discover(ptr) unless ptr.null?}
       {% elsif T == IdentityProxyModel %}
-        Binding.bg_QObject_CAST_IdentityProxyModel_(self).try {|ptr| IdentityProxyModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QIdentityProxyModel_(self).try {|ptr| IdentityProxyModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ItemSelectionModel %}
-        Binding.bg_QObject_CAST_ItemSelectionModel_(self).try {|ptr| ItemSelectionModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QItemSelectionModel_(self).try {|ptr| ItemSelectionModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Library %}
-        Binding.bg_QObject_CAST_Library_(self).try {|ptr| Library.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QLibrary_(self).try {|ptr| Library.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MimeData %}
-        Binding.bg_QObject_CAST_MimeData_(self).try {|ptr| MimeData.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QMimeData_(self).try {|ptr| MimeData.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ObjectCleanupHandler %}
-        Binding.bg_QObject_CAST_ObjectCleanupHandler_(self).try {|ptr| ObjectCleanupHandler.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QObjectCleanupHandler_(self).try {|ptr| ObjectCleanupHandler.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ParallelAnimationGroup %}
-        Binding.bg_QObject_CAST_ParallelAnimationGroup_(self).try {|ptr| ParallelAnimationGroup.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QParallelAnimationGroup_(self).try {|ptr| ParallelAnimationGroup.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PauseAnimation %}
-        Binding.bg_QObject_CAST_PauseAnimation_(self).try {|ptr| PauseAnimation.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QPauseAnimation_(self).try {|ptr| PauseAnimation.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Process %}
-        Binding.bg_QObject_CAST_Process_(self).try {|ptr| Process.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QProcess_(self).try {|ptr| Process.bg_discover(ptr) unless ptr.null?}
       {% elsif T == VariantAnimation %}
-        Binding.bg_QObject_CAST_VariantAnimation_(self).try {|ptr| VariantAnimation.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QVariantAnimation_(self).try {|ptr| VariantAnimation.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PropertyAnimation %}
-        Binding.bg_QObject_CAST_PropertyAnimation_(self).try {|ptr| PropertyAnimation.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QPropertyAnimation_(self).try {|ptr| PropertyAnimation.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SaveFile %}
-        Binding.bg_QObject_CAST_SaveFile_(self).try {|ptr| SaveFile.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSaveFile_(self).try {|ptr| SaveFile.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SequentialAnimationGroup %}
-        Binding.bg_QObject_CAST_SequentialAnimationGroup_(self).try {|ptr| SequentialAnimationGroup.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSequentialAnimationGroup_(self).try {|ptr| SequentialAnimationGroup.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Settings %}
-        Binding.bg_QObject_CAST_Settings_(self).try {|ptr| Settings.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSettings_(self).try {|ptr| Settings.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SharedMemory %}
-        Binding.bg_QObject_CAST_SharedMemory_(self).try {|ptr| SharedMemory.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSharedMemory_(self).try {|ptr| SharedMemory.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SignalMapper %}
-        Binding.bg_QObject_CAST_SignalMapper_(self).try {|ptr| SignalMapper.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSignalMapper_(self).try {|ptr| SignalMapper.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SocketNotifier %}
-        Binding.bg_QObject_CAST_SocketNotifier_(self).try {|ptr| SocketNotifier.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSocketNotifier_(self).try {|ptr| SocketNotifier.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SortFilterProxyModel %}
-        Binding.bg_QObject_CAST_SortFilterProxyModel_(self).try {|ptr| SortFilterProxyModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSortFilterProxyModel_(self).try {|ptr| SortFilterProxyModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == StringListModel %}
-        Binding.bg_QObject_CAST_StringListModel_(self).try {|ptr| StringListModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QStringListModel_(self).try {|ptr| StringListModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TemporaryFile %}
-        Binding.bg_QObject_CAST_TemporaryFile_(self).try {|ptr| TemporaryFile.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTemporaryFile_(self).try {|ptr| TemporaryFile.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Thread %}
-        Binding.bg_QObject_CAST_Thread_(self).try {|ptr| Thread.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QThread_(self).try {|ptr| Thread.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ThreadPool %}
-        Binding.bg_QObject_CAST_ThreadPool_(self).try {|ptr| ThreadPool.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QThreadPool_(self).try {|ptr| ThreadPool.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TimeLine %}
-        Binding.bg_QObject_CAST_TimeLine_(self).try {|ptr| TimeLine.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTimeLine_(self).try {|ptr| TimeLine.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Timer %}
-        Binding.bg_QObject_CAST_Timer_(self).try {|ptr| Timer.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTimer_(self).try {|ptr| Timer.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Translator %}
-        Binding.bg_QObject_CAST_Translator_(self).try {|ptr| Translator.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTranslator_(self).try {|ptr| Translator.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TransposeProxyModel %}
-        Binding.bg_QObject_CAST_TransposeProxyModel_(self).try {|ptr| TransposeProxyModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTransposeProxyModel_(self).try {|ptr| TransposeProxyModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TextDocument %}
-        Binding.bg_QObject_CAST_TextDocument_(self).try {|ptr| TextDocument.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTextDocument_(self).try {|ptr| TextDocument.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractTextDocumentLayout %}
-        Binding.bg_QObject_CAST_AbstractTextDocumentLayout_(self).try {|ptr| AbstractTextDocumentLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractTextDocumentLayout_(self).try {|ptr| AbstractTextDocumentLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Window %}
-        Binding.bg_QObject_CAST_Window_(self).try {|ptr| Window.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QWindow_(self).try {|ptr| Window.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Clipboard %}
-        Binding.bg_QObject_CAST_Clipboard_(self).try {|ptr| Clipboard.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QClipboard_(self).try {|ptr| Clipboard.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Drag %}
-        Binding.bg_QObject_CAST_Drag_(self).try {|ptr| Drag.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QDrag_(self).try {|ptr| Drag.bg_discover(ptr) unless ptr.null?}
       {% elsif T == InputMethod %}
-        Binding.bg_QObject_CAST_InputMethod_(self).try {|ptr| InputMethod.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QInputMethod_(self).try {|ptr| InputMethod.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GuiApplication %}
-        Binding.bg_QObject_CAST_GuiApplication_(self).try {|ptr| GuiApplication.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGuiApplication_(self).try {|ptr| GuiApplication.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Movie %}
-        Binding.bg_QObject_CAST_Movie_(self).try {|ptr| Movie.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QMovie_(self).try {|ptr| Movie.bg_discover(ptr) unless ptr.null?}
       {% elsif T == OffscreenSurface %}
-        Binding.bg_QObject_CAST_OffscreenSurface_(self).try {|ptr| OffscreenSurface.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QOffscreenSurface_(self).try {|ptr| OffscreenSurface.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PaintDeviceWindow %}
-        Binding.bg_QObject_CAST_PaintDeviceWindow_(self).try {|ptr| PaintDeviceWindow.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QPaintDeviceWindow_(self).try {|ptr| PaintDeviceWindow.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PdfWriter %}
-        Binding.bg_QObject_CAST_PdfWriter_(self).try {|ptr| PdfWriter.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QPdfWriter_(self).try {|ptr| PdfWriter.bg_discover(ptr) unless ptr.null?}
       {% elsif T == RasterWindow %}
-        Binding.bg_QObject_CAST_RasterWindow_(self).try {|ptr| RasterWindow.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QRasterWindow_(self).try {|ptr| RasterWindow.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Screen %}
-        Binding.bg_QObject_CAST_Screen_(self).try {|ptr| Screen.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QScreen_(self).try {|ptr| Screen.bg_discover(ptr) unless ptr.null?}
       {% elsif T == StandardItemModel %}
-        Binding.bg_QObject_CAST_StandardItemModel_(self).try {|ptr| StandardItemModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QStandardItemModel_(self).try {|ptr| StandardItemModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == StyleHints %}
-        Binding.bg_QObject_CAST_StyleHints_(self).try {|ptr| StyleHints.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QStyleHints_(self).try {|ptr| StyleHints.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TextObject %}
-        Binding.bg_QObject_CAST_TextObject_(self).try {|ptr| TextObject.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTextObject_(self).try {|ptr| TextObject.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TextBlockGroup %}
-        Binding.bg_QObject_CAST_TextBlockGroup_(self).try {|ptr| TextBlockGroup.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTextBlockGroup_(self).try {|ptr| TextBlockGroup.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TextFrame %}
-        Binding.bg_QObject_CAST_TextFrame_(self).try {|ptr| TextFrame.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTextFrame_(self).try {|ptr| TextFrame.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SyntaxHighlighter %}
-        Binding.bg_QObject_CAST_SyntaxHighlighter_(self).try {|ptr| SyntaxHighlighter.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSyntaxHighlighter_(self).try {|ptr| SyntaxHighlighter.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TextList %}
-        Binding.bg_QObject_CAST_TextList_(self).try {|ptr| TextList.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTextList_(self).try {|ptr| TextList.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TextTable %}
-        Binding.bg_QObject_CAST_TextTable_(self).try {|ptr| TextTable.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTextTable_(self).try {|ptr| TextTable.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Validator %}
-        Binding.bg_QObject_CAST_Validator_(self).try {|ptr| Validator.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QValidator_(self).try {|ptr| Validator.bg_discover(ptr) unless ptr.null?}
       {% elsif T == IntValidator %}
-        Binding.bg_QObject_CAST_IntValidator_(self).try {|ptr| IntValidator.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QIntValidator_(self).try {|ptr| IntValidator.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DoubleValidator %}
-        Binding.bg_QObject_CAST_DoubleValidator_(self).try {|ptr| DoubleValidator.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QDoubleValidator_(self).try {|ptr| DoubleValidator.bg_discover(ptr) unless ptr.null?}
       {% elsif T == RegularExpressionValidator %}
-        Binding.bg_QObject_CAST_RegularExpressionValidator_(self).try {|ptr| RegularExpressionValidator.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QRegularExpressionValidator_(self).try {|ptr| RegularExpressionValidator.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Widget %}
-        Binding.bg_QObject_CAST_Widget_(self).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QWidget_(self).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractButton %}
-        Binding.bg_QObject_CAST_AbstractButton_(self).try {|ptr| AbstractButton.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractButton_(self).try {|ptr| AbstractButton.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractSpinBox %}
-        Binding.bg_QObject_CAST_AbstractSpinBox_(self).try {|ptr| AbstractSpinBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractSpinBox_(self).try {|ptr| AbstractSpinBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractSlider %}
-        Binding.bg_QObject_CAST_AbstractSlider_(self).try {|ptr| AbstractSlider.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractSlider_(self).try {|ptr| AbstractSlider.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Slider %}
-        Binding.bg_QObject_CAST_Slider_(self).try {|ptr| Slider.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSlider_(self).try {|ptr| Slider.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Style %}
-        Binding.bg_QObject_CAST_Style_(self).try {|ptr| Style.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QStyle_(self).try {|ptr| Style.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TabBar %}
-        Binding.bg_QObject_CAST_TabBar_(self).try {|ptr| TabBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTabBar_(self).try {|ptr| TabBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TabWidget %}
-        Binding.bg_QObject_CAST_TabWidget_(self).try {|ptr| TabWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTabWidget_(self).try {|ptr| TabWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == RubberBand %}
-        Binding.bg_QObject_CAST_RubberBand_(self).try {|ptr| RubberBand.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QRubberBand_(self).try {|ptr| RubberBand.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Frame %}
-        Binding.bg_QObject_CAST_Frame_(self).try {|ptr| Frame.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QFrame_(self).try {|ptr| Frame.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractItemDelegate %}
-        Binding.bg_QObject_CAST_AbstractItemDelegate_(self).try {|ptr| AbstractItemDelegate.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractItemDelegate_(self).try {|ptr| AbstractItemDelegate.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractScrollArea %}
-        Binding.bg_QObject_CAST_AbstractScrollArea_(self).try {|ptr| AbstractScrollArea.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractScrollArea_(self).try {|ptr| AbstractScrollArea.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractItemView %}
-        Binding.bg_QObject_CAST_AbstractItemView_(self).try {|ptr| AbstractItemView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAbstractItemView_(self).try {|ptr| AbstractItemView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Action %}
-        Binding.bg_QObject_CAST_Action_(self).try {|ptr| Action.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QAction_(self).try {|ptr| Action.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ActionGroup %}
-        Binding.bg_QObject_CAST_ActionGroup_(self).try {|ptr| ActionGroup.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QActionGroup_(self).try {|ptr| ActionGroup.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Application %}
-        Binding.bg_QObject_CAST_Application_(self).try {|ptr| Application.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QApplication_(self).try {|ptr| Application.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Layout %}
-        Binding.bg_QObject_CAST_Layout_(self).try {|ptr| Layout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QLayout_(self).try {|ptr| Layout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GridLayout %}
-        Binding.bg_QObject_CAST_GridLayout_(self).try {|ptr| GridLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGridLayout_(self).try {|ptr| GridLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == BoxLayout %}
-        Binding.bg_QObject_CAST_BoxLayout_(self).try {|ptr| BoxLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QBoxLayout_(self).try {|ptr| BoxLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == HBoxLayout %}
-        Binding.bg_QObject_CAST_HBoxLayout_(self).try {|ptr| HBoxLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QHBoxLayout_(self).try {|ptr| HBoxLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == VBoxLayout %}
-        Binding.bg_QObject_CAST_VBoxLayout_(self).try {|ptr| VBoxLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QVBoxLayout_(self).try {|ptr| VBoxLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ButtonGroup %}
-        Binding.bg_QObject_CAST_ButtonGroup_(self).try {|ptr| ButtonGroup.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QButtonGroup_(self).try {|ptr| ButtonGroup.bg_discover(ptr) unless ptr.null?}
       {% elsif T == CalendarWidget %}
-        Binding.bg_QObject_CAST_CalendarWidget_(self).try {|ptr| CalendarWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QCalendarWidget_(self).try {|ptr| CalendarWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == CheckBox %}
-        Binding.bg_QObject_CAST_CheckBox_(self).try {|ptr| CheckBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QCheckBox_(self).try {|ptr| CheckBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Dialog %}
-        Binding.bg_QObject_CAST_Dialog_(self).try {|ptr| Dialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QDialog_(self).try {|ptr| Dialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ColorDialog %}
-        Binding.bg_QObject_CAST_ColorDialog_(self).try {|ptr| ColorDialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QColorDialog_(self).try {|ptr| ColorDialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ColumnView %}
-        Binding.bg_QObject_CAST_ColumnView_(self).try {|ptr| ColumnView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QColumnView_(self).try {|ptr| ColumnView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ComboBox %}
-        Binding.bg_QObject_CAST_ComboBox_(self).try {|ptr| ComboBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QComboBox_(self).try {|ptr| ComboBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PushButton %}
-        Binding.bg_QObject_CAST_PushButton_(self).try {|ptr| PushButton.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QPushButton_(self).try {|ptr| PushButton.bg_discover(ptr) unless ptr.null?}
       {% elsif T == CommandLinkButton %}
-        Binding.bg_QObject_CAST_CommandLinkButton_(self).try {|ptr| CommandLinkButton.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QCommandLinkButton_(self).try {|ptr| CommandLinkButton.bg_discover(ptr) unless ptr.null?}
       {% elsif T == CommonStyle %}
-        Binding.bg_QObject_CAST_CommonStyle_(self).try {|ptr| CommonStyle.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QCommonStyle_(self).try {|ptr| CommonStyle.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Completer %}
-        Binding.bg_QObject_CAST_Completer_(self).try {|ptr| Completer.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QCompleter_(self).try {|ptr| Completer.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DataWidgetMapper %}
-        Binding.bg_QObject_CAST_DataWidgetMapper_(self).try {|ptr| DataWidgetMapper.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QDataWidgetMapper_(self).try {|ptr| DataWidgetMapper.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DateTimeEdit %}
-        Binding.bg_QObject_CAST_DateTimeEdit_(self).try {|ptr| DateTimeEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QDateTimeEdit_(self).try {|ptr| DateTimeEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TimeEdit %}
-        Binding.bg_QObject_CAST_TimeEdit_(self).try {|ptr| TimeEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTimeEdit_(self).try {|ptr| TimeEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DateEdit %}
-        Binding.bg_QObject_CAST_DateEdit_(self).try {|ptr| DateEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QDateEdit_(self).try {|ptr| DateEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DesktopWidget %}
-        Binding.bg_QObject_CAST_DesktopWidget_(self).try {|ptr| DesktopWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QDesktopWidget_(self).try {|ptr| DesktopWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Dial %}
-        Binding.bg_QObject_CAST_Dial_(self).try {|ptr| Dial.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QDial_(self).try {|ptr| Dial.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DialogButtonBox %}
-        Binding.bg_QObject_CAST_DialogButtonBox_(self).try {|ptr| DialogButtonBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QDialogButtonBox_(self).try {|ptr| DialogButtonBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DockWidget %}
-        Binding.bg_QObject_CAST_DockWidget_(self).try {|ptr| DockWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QDockWidget_(self).try {|ptr| DockWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ErrorMessage %}
-        Binding.bg_QObject_CAST_ErrorMessage_(self).try {|ptr| ErrorMessage.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QErrorMessage_(self).try {|ptr| ErrorMessage.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FileDialog %}
-        Binding.bg_QObject_CAST_FileDialog_(self).try {|ptr| FileDialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QFileDialog_(self).try {|ptr| FileDialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FileSystemModel %}
-        Binding.bg_QObject_CAST_FileSystemModel_(self).try {|ptr| FileSystemModel.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QFileSystemModel_(self).try {|ptr| FileSystemModel.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FocusFrame %}
-        Binding.bg_QObject_CAST_FocusFrame_(self).try {|ptr| FocusFrame.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QFocusFrame_(self).try {|ptr| FocusFrame.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FontComboBox %}
-        Binding.bg_QObject_CAST_FontComboBox_(self).try {|ptr| FontComboBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QFontComboBox_(self).try {|ptr| FontComboBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FontDialog %}
-        Binding.bg_QObject_CAST_FontDialog_(self).try {|ptr| FontDialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QFontDialog_(self).try {|ptr| FontDialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FormLayout %}
-        Binding.bg_QObject_CAST_FormLayout_(self).try {|ptr| FormLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QFormLayout_(self).try {|ptr| FormLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Gesture %}
-        Binding.bg_QObject_CAST_Gesture_(self).try {|ptr| Gesture.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGesture_(self).try {|ptr| Gesture.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PanGesture %}
-        Binding.bg_QObject_CAST_PanGesture_(self).try {|ptr| PanGesture.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QPanGesture_(self).try {|ptr| PanGesture.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PinchGesture %}
-        Binding.bg_QObject_CAST_PinchGesture_(self).try {|ptr| PinchGesture.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QPinchGesture_(self).try {|ptr| PinchGesture.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SwipeGesture %}
-        Binding.bg_QObject_CAST_SwipeGesture_(self).try {|ptr| SwipeGesture.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSwipeGesture_(self).try {|ptr| SwipeGesture.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TapGesture %}
-        Binding.bg_QObject_CAST_TapGesture_(self).try {|ptr| TapGesture.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTapGesture_(self).try {|ptr| TapGesture.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TapAndHoldGesture %}
-        Binding.bg_QObject_CAST_TapAndHoldGesture_(self).try {|ptr| TapAndHoldGesture.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTapAndHoldGesture_(self).try {|ptr| TapAndHoldGesture.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsObject %}
-        Binding.bg_QObject_CAST_GraphicsObject_(self).try {|ptr| GraphicsObject.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsObject_(self).try {|ptr| GraphicsObject.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsTextItem %}
-        Binding.bg_QObject_CAST_GraphicsTextItem_(self).try {|ptr| GraphicsTextItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsTextItem_(self).try {|ptr| GraphicsTextItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsAnchor %}
-        Binding.bg_QObject_CAST_GraphicsAnchor_(self).try {|ptr| GraphicsAnchor.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsAnchor_(self).try {|ptr| GraphicsAnchor.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsEffect %}
-        Binding.bg_QObject_CAST_GraphicsEffect_(self).try {|ptr| GraphicsEffect.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsEffect_(self).try {|ptr| GraphicsEffect.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsColorizeEffect %}
-        Binding.bg_QObject_CAST_GraphicsColorizeEffect_(self).try {|ptr| GraphicsColorizeEffect.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsColorizeEffect_(self).try {|ptr| GraphicsColorizeEffect.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsBlurEffect %}
-        Binding.bg_QObject_CAST_GraphicsBlurEffect_(self).try {|ptr| GraphicsBlurEffect.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsBlurEffect_(self).try {|ptr| GraphicsBlurEffect.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsDropShadowEffect %}
-        Binding.bg_QObject_CAST_GraphicsDropShadowEffect_(self).try {|ptr| GraphicsDropShadowEffect.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsDropShadowEffect_(self).try {|ptr| GraphicsDropShadowEffect.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsOpacityEffect %}
-        Binding.bg_QObject_CAST_GraphicsOpacityEffect_(self).try {|ptr| GraphicsOpacityEffect.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsOpacityEffect_(self).try {|ptr| GraphicsOpacityEffect.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsItemAnimation %}
-        Binding.bg_QObject_CAST_GraphicsItemAnimation_(self).try {|ptr| GraphicsItemAnimation.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsItemAnimation_(self).try {|ptr| GraphicsItemAnimation.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsWidget %}
-        Binding.bg_QObject_CAST_GraphicsWidget_(self).try {|ptr| GraphicsWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsWidget_(self).try {|ptr| GraphicsWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsProxyWidget %}
-        Binding.bg_QObject_CAST_GraphicsProxyWidget_(self).try {|ptr| GraphicsProxyWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsProxyWidget_(self).try {|ptr| GraphicsProxyWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsScene %}
-        Binding.bg_QObject_CAST_GraphicsScene_(self).try {|ptr| GraphicsScene.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsScene_(self).try {|ptr| GraphicsScene.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsTransform %}
-        Binding.bg_QObject_CAST_GraphicsTransform_(self).try {|ptr| GraphicsTransform.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsTransform_(self).try {|ptr| GraphicsTransform.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsScale %}
-        Binding.bg_QObject_CAST_GraphicsScale_(self).try {|ptr| GraphicsScale.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsScale_(self).try {|ptr| GraphicsScale.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsRotation %}
-        Binding.bg_QObject_CAST_GraphicsRotation_(self).try {|ptr| GraphicsRotation.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsRotation_(self).try {|ptr| GraphicsRotation.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ScrollArea %}
-        Binding.bg_QObject_CAST_ScrollArea_(self).try {|ptr| ScrollArea.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QScrollArea_(self).try {|ptr| ScrollArea.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsView %}
-        Binding.bg_QObject_CAST_GraphicsView_(self).try {|ptr| GraphicsView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGraphicsView_(self).try {|ptr| GraphicsView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GroupBox %}
-        Binding.bg_QObject_CAST_GroupBox_(self).try {|ptr| GroupBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QGroupBox_(self).try {|ptr| GroupBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == HeaderView %}
-        Binding.bg_QObject_CAST_HeaderView_(self).try {|ptr| HeaderView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QHeaderView_(self).try {|ptr| HeaderView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == LineEdit %}
-        Binding.bg_QObject_CAST_LineEdit_(self).try {|ptr| LineEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QLineEdit_(self).try {|ptr| LineEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == InputDialog %}
-        Binding.bg_QObject_CAST_InputDialog_(self).try {|ptr| InputDialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QInputDialog_(self).try {|ptr| InputDialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ItemDelegate %}
-        Binding.bg_QObject_CAST_ItemDelegate_(self).try {|ptr| ItemDelegate.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QItemDelegate_(self).try {|ptr| ItemDelegate.bg_discover(ptr) unless ptr.null?}
       {% elsif T == KeySequenceEdit %}
-        Binding.bg_QObject_CAST_KeySequenceEdit_(self).try {|ptr| KeySequenceEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QKeySequenceEdit_(self).try {|ptr| KeySequenceEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Label %}
-        Binding.bg_QObject_CAST_Label_(self).try {|ptr| Label.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QLabel_(self).try {|ptr| Label.bg_discover(ptr) unless ptr.null?}
       {% elsif T == LcdNumber %}
-        Binding.bg_QObject_CAST_LcdNumber_(self).try {|ptr| LcdNumber.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QLCDNumber_(self).try {|ptr| LcdNumber.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ListView %}
-        Binding.bg_QObject_CAST_ListView_(self).try {|ptr| ListView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QListView_(self).try {|ptr| ListView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ListWidget %}
-        Binding.bg_QObject_CAST_ListWidget_(self).try {|ptr| ListWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QListWidget_(self).try {|ptr| ListWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MainWindow %}
-        Binding.bg_QObject_CAST_MainWindow_(self).try {|ptr| MainWindow.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QMainWindow_(self).try {|ptr| MainWindow.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MdiArea %}
-        Binding.bg_QObject_CAST_MdiArea_(self).try {|ptr| MdiArea.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QMdiArea_(self).try {|ptr| MdiArea.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MdiSubWindow %}
-        Binding.bg_QObject_CAST_MdiSubWindow_(self).try {|ptr| MdiSubWindow.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QMdiSubWindow_(self).try {|ptr| MdiSubWindow.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Menu %}
-        Binding.bg_QObject_CAST_Menu_(self).try {|ptr| Menu.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QMenu_(self).try {|ptr| Menu.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MenuBar %}
-        Binding.bg_QObject_CAST_MenuBar_(self).try {|ptr| MenuBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QMenuBar_(self).try {|ptr| MenuBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MessageBox %}
-        Binding.bg_QObject_CAST_MessageBox_(self).try {|ptr| MessageBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QMessageBox_(self).try {|ptr| MessageBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TextEdit %}
-        Binding.bg_QObject_CAST_TextEdit_(self).try {|ptr| TextEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTextEdit_(self).try {|ptr| TextEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PlainTextEdit %}
-        Binding.bg_QObject_CAST_PlainTextEdit_(self).try {|ptr| PlainTextEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QPlainTextEdit_(self).try {|ptr| PlainTextEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PlainTextDocumentLayout %}
-        Binding.bg_QObject_CAST_PlainTextDocumentLayout_(self).try {|ptr| PlainTextDocumentLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QPlainTextDocumentLayout_(self).try {|ptr| PlainTextDocumentLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ProgressBar %}
-        Binding.bg_QObject_CAST_ProgressBar_(self).try {|ptr| ProgressBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QProgressBar_(self).try {|ptr| ProgressBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ProgressDialog %}
-        Binding.bg_QObject_CAST_ProgressDialog_(self).try {|ptr| ProgressDialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QProgressDialog_(self).try {|ptr| ProgressDialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ProxyStyle %}
-        Binding.bg_QObject_CAST_ProxyStyle_(self).try {|ptr| ProxyStyle.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QProxyStyle_(self).try {|ptr| ProxyStyle.bg_discover(ptr) unless ptr.null?}
       {% elsif T == RadioButton %}
-        Binding.bg_QObject_CAST_RadioButton_(self).try {|ptr| RadioButton.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QRadioButton_(self).try {|ptr| RadioButton.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ScrollBar %}
-        Binding.bg_QObject_CAST_ScrollBar_(self).try {|ptr| ScrollBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QScrollBar_(self).try {|ptr| ScrollBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Scroller %}
-        Binding.bg_QObject_CAST_Scroller_(self).try {|ptr| Scroller.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QScroller_(self).try {|ptr| Scroller.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Shortcut %}
-        Binding.bg_QObject_CAST_Shortcut_(self).try {|ptr| Shortcut.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QShortcut_(self).try {|ptr| Shortcut.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SizeGrip %}
-        Binding.bg_QObject_CAST_SizeGrip_(self).try {|ptr| SizeGrip.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSizeGrip_(self).try {|ptr| SizeGrip.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SpinBox %}
-        Binding.bg_QObject_CAST_SpinBox_(self).try {|ptr| SpinBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSpinBox_(self).try {|ptr| SpinBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DoubleSpinBox %}
-        Binding.bg_QObject_CAST_DoubleSpinBox_(self).try {|ptr| DoubleSpinBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QDoubleSpinBox_(self).try {|ptr| DoubleSpinBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SplashScreen %}
-        Binding.bg_QObject_CAST_SplashScreen_(self).try {|ptr| SplashScreen.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSplashScreen_(self).try {|ptr| SplashScreen.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Splitter %}
-        Binding.bg_QObject_CAST_Splitter_(self).try {|ptr| Splitter.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSplitter_(self).try {|ptr| Splitter.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SplitterHandle %}
-        Binding.bg_QObject_CAST_SplitterHandle_(self).try {|ptr| SplitterHandle.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSplitterHandle_(self).try {|ptr| SplitterHandle.bg_discover(ptr) unless ptr.null?}
       {% elsif T == StackedLayout %}
-        Binding.bg_QObject_CAST_StackedLayout_(self).try {|ptr| StackedLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QStackedLayout_(self).try {|ptr| StackedLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == StackedWidget %}
-        Binding.bg_QObject_CAST_StackedWidget_(self).try {|ptr| StackedWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QStackedWidget_(self).try {|ptr| StackedWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == StatusBar %}
-        Binding.bg_QObject_CAST_StatusBar_(self).try {|ptr| StatusBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QStatusBar_(self).try {|ptr| StatusBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == StyledItemDelegate %}
-        Binding.bg_QObject_CAST_StyledItemDelegate_(self).try {|ptr| StyledItemDelegate.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QStyledItemDelegate_(self).try {|ptr| StyledItemDelegate.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SystemTrayIcon %}
-        Binding.bg_QObject_CAST_SystemTrayIcon_(self).try {|ptr| SystemTrayIcon.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QSystemTrayIcon_(self).try {|ptr| SystemTrayIcon.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TableView %}
-        Binding.bg_QObject_CAST_TableView_(self).try {|ptr| TableView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTableView_(self).try {|ptr| TableView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TableWidget %}
-        Binding.bg_QObject_CAST_TableWidget_(self).try {|ptr| TableWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTableWidget_(self).try {|ptr| TableWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TextBrowser %}
-        Binding.bg_QObject_CAST_TextBrowser_(self).try {|ptr| TextBrowser.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTextBrowser_(self).try {|ptr| TextBrowser.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ToolBar %}
-        Binding.bg_QObject_CAST_ToolBar_(self).try {|ptr| ToolBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QToolBar_(self).try {|ptr| ToolBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ToolBox %}
-        Binding.bg_QObject_CAST_ToolBox_(self).try {|ptr| ToolBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QToolBox_(self).try {|ptr| ToolBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ToolButton %}
-        Binding.bg_QObject_CAST_ToolButton_(self).try {|ptr| ToolButton.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QToolButton_(self).try {|ptr| ToolButton.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TreeView %}
-        Binding.bg_QObject_CAST_TreeView_(self).try {|ptr| TreeView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTreeView_(self).try {|ptr| TreeView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TreeWidget %}
-        Binding.bg_QObject_CAST_TreeWidget_(self).try {|ptr| TreeWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QTreeWidget_(self).try {|ptr| TreeWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == UndoGroup %}
-        Binding.bg_QObject_CAST_UndoGroup_(self).try {|ptr| UndoGroup.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QUndoGroup_(self).try {|ptr| UndoGroup.bg_discover(ptr) unless ptr.null?}
       {% elsif T == UndoStack %}
-        Binding.bg_QObject_CAST_UndoStack_(self).try {|ptr| UndoStack.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QUndoStack_(self).try {|ptr| UndoStack.bg_discover(ptr) unless ptr.null?}
       {% elsif T == UndoView %}
-        Binding.bg_QObject_CAST_UndoView_(self).try {|ptr| UndoView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QUndoView_(self).try {|ptr| UndoView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == WidgetAction %}
-        Binding.bg_QObject_CAST_WidgetAction_(self).try {|ptr| WidgetAction.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QWidgetAction_(self).try {|ptr| WidgetAction.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Wizard %}
-        Binding.bg_QObject_CAST_Wizard_(self).try {|ptr| Wizard.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QWizard_(self).try {|ptr| Wizard.bg_discover(ptr) unless ptr.null?}
       {% elsif T == WizardPage %}
-        Binding.bg_QObject_CAST_WizardPage_(self).try {|ptr| WizardPage.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QObject_CAST_QWizardPage_(self).try {|ptr| WizardPage.bg_discover(ptr) unless ptr.null?}
       {% else %}
         {% raise "Can't cast #{@type} to #{T}" %}
       {% end %}
@@ -40212,7 +40262,7 @@ module Qt
                 {% elsif t.name.stringify == "Time::Span" %}
                   bg_args[{{ i }}] = ::Qt::Binding::BindgenQtArg.new(kind: 0, pointer: ::Qt::Binding.bg_qt_meta_pack_std__chrono__milliseconds({{ a.var }}))
                 {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::Float64" || t.type_vars[0].name.stringify == "Float64") %}
-                  bg_value{{ i }} = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QList_qreal_, {{ a.var }})
+                  bg_value{{ i }} = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QList_double_, {{ a.var }})
                   bg_args[{{ i }}] = ::Qt::Binding::BindgenQtArg.new(kind: 0, pointer: bg_value{{ i }}.to_unsafe.as(Void*))
                 {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::Bytes" || t.type_vars[0].name.stringify == "Bytes") %}
                   bg_value{{ i }} = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QList_QByteArray_, {{ a.var }})
@@ -40398,7 +40448,7 @@ module Qt
                   bg_value{{ i }} = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QVector_QPoint_, {{ a.var }})
                   bg_args[{{ i }}] = ::Qt::Binding::BindgenQtArg.new(kind: 0, pointer: bg_value{{ i }}.to_unsafe.as(Void*))
                 {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::Float64" || t.type_vars[0].name.stringify == "Float64") %}
-                  bg_value{{ i }} = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QVector_qreal_, {{ a.var }})
+                  bg_value{{ i }} = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QVector_double_, {{ a.var }})
                   bg_args[{{ i }}] = ::Qt::Binding::BindgenQtArg.new(kind: 0, pointer: bg_value{{ i }}.to_unsafe.as(Void*))
                 {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::TextLength" || t.type_vars[0].name.stringify == "TextLength") %}
                   bg_value{{ i }} = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QVector_QTextLength_, {{ a.var }})
@@ -40467,6 +40517,7 @@ module Qt
                 block.call({% for a, i in decl.args %}::Qt::BindgenMeta.arg({{ a.type }}, bg_argv[{{ i + 1 }}]), {% end %})
               end
             end
+            ::Qt::BindgenHelper.keep_alive(self)
             bg_index = ::Qt::Binding.bindgen_qt_signal_index({{ @type }}.bg_meta_object, BG_SIGNAL_{{ decl.name.upcase }})
             ::Qt::SignalConnection.new(unwrap: ::Qt::Binding.bindgen_qt_connect(to_unsafe.as(Void*), bg_index, type.to_i, ::Qt::BindgenHelper.wrap_proc(bg_proc)))
           end
@@ -40507,14 +40558,24 @@ module Qt
                 BG_SIGNAL_\{{ m.name.upcase }} = \{{ i }}
               \{% end %}
     
-              @@bg_meta_object = Pointer(Void).null
+              # A class variable of a generic class would be shared by its instances
+              \{% generic = !@type.type_vars.empty? %}
+              \{% unless generic %}
+                @@bg_meta_object = Pointer(Void).null
+              \{% end %}
     
               # The meta-object of this class, built on first use.
               def self.bg_meta_object : Void*
-                # A subclass without meta members inherits this method, but has a
-                # class variable of its own: it shares this class's meta-object.
+                # A subclass without meta members shares it.  It has class
+                # variables of its own.
                 return \{{ @type }}.bg_meta_object unless self == \{{ @type }}
-                return @@bg_meta_object unless @@bg_meta_object.null?
+                \{% if generic %}
+                  if bg_built = ::Qt::BindgenMeta::GENERIC_META_OBJECTS[\{{ @type }}.crystal_instance_type_id]?
+                    return bg_built
+                  end
+                \{% else %}
+                  return @@bg_meta_object unless @@bg_meta_object.null?
+                \{% end %}
     
                 \{% class_name = @type.name.stringify.split("::").last %}
                 ::Qt::Binding.bg_qt_meta_register_types # The containers, before their names are looked up
@@ -40581,8 +40642,16 @@ module Qt
                     ::Qt::BindgenMeta.cpp_type_name(\{{ pt }}, \{{ class_name }}).to_unsafe, \{{ notify_index.nil? ? -1 : notify_index }}, \{{ ann[:write] ? true : false }},
                     ::Qt::BindgenMeta.enum_type?(\{{ pt }}))
                 \{% end %}
-                ::Qt::Binding.bindgen_qt_meta_finish(meta, \{{ @type.superclass }}.bg_meta_object, ::Qt::BindgenHelper.wrap_proc(->\{{ @type }}.bg_metacall(Void*, Int32, Int32, Void**)))
-                @@bg_meta_object = meta
+                # A literal, as `->Foo(T).bg_metacall` doesn't work in a generic class
+                bg_metacall = ->(bg_crystal : Void*, bg_call : Int32, bg_id : Int32, bg_argv : Void**) do
+                  \{{ @type }}.bg_metacall(bg_crystal, bg_call, bg_id, bg_argv)
+                end
+                ::Qt::Binding.bindgen_qt_meta_finish(meta, \{{ @type.superclass }}.bg_meta_object, ::Qt::BindgenHelper.wrap_proc(bg_metacall))
+                \{% if generic %}
+                  ::Qt::BindgenMeta::GENERIC_META_OBJECTS[\{{ @type }}.crystal_instance_type_id] = meta
+                \{% else %}
+                  @@bg_meta_object = meta
+                \{% end %}
               end
     
               # The `qt_metacall` of this class's part of the meta-object, see
@@ -40656,11 +40725,7 @@ module Qt
       Binding.bg_QAbstractAnimation_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractAnimation_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractAnimation_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -41102,11 +41167,7 @@ module Qt
       Binding.bg_QAnimationDriver_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAnimationDriver_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAnimationDriver_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -41482,11 +41543,7 @@ module Qt
       Binding.bg_QEventLoop_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QEventLoop_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QEventLoop_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -41745,11 +41802,7 @@ module Qt
       Binding.bg_QAbstractEventDispatcher_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractEventDispatcher_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractEventDispatcher_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -42434,11 +42487,7 @@ module Qt
       Binding.bg_QAbstractItemModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractItemModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractItemModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -43714,11 +43763,7 @@ module Qt
       Binding.bg_QAbstractTableModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractTableModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractTableModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -44665,11 +44710,7 @@ module Qt
       Binding.bg_QAbstractListModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractListModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractListModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -45626,11 +45667,7 @@ module Qt
       Binding.bg_QAbstractProxyModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractProxyModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractProxyModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -46677,11 +46714,7 @@ module Qt
       Binding.bg_QAnimationGroup_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAnimationGroup_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAnimationGroup_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -47259,11 +47292,7 @@ module Qt
       Binding.bg_QIODevice_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QIODevice_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QIODevice_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -48123,11 +48152,7 @@ module Qt
       Binding.bg_QBuffer_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QBuffer_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QBuffer_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -48789,7 +48814,7 @@ module Qt
     {Binding.bg_QLocale_toLong_const_QString_R_bool_X(self, Qt::Converter::QString.wrap(s), pointerof(ok_)), ok_}
     end
     
-    def to_u_long(s : String) : {UInt64, Bool}
+    def to_u_long(s : String) : {LibC::ULong, Bool}
       ok_ = BindgenHelper.zero_value(Bool)
     {Binding.bg_QLocale_toULong_const_QString_R_bool_X(self, Qt::Converter::QString.wrap(s), pointerof(ok_)), ok_}
     end
@@ -48826,7 +48851,7 @@ module Qt
       Qt::Converter::QString.unwrap(Binding.bg_QLocale_toString_long(self, i))
     end
     
-    def to_string(i : UInt64) : String
+    def to_string(i : LibC::ULong) : String
       Qt::Converter::QString.unwrap(Binding.bg_QLocale_toString_ulong(self, i))
     end
     
@@ -51821,6 +51846,10 @@ module Qt
       Binding.bg_QUrl_swap_QUrl_R(self, other)
     end
     
+    def url=(url : String) : Void
+      Binding.bg_QUrl_setUrl_const_QString_R(self, Qt::Converter::QString.wrap(url))
+    end
+    
     def set_url(url : String, mode : Url::ParsingMode = Url::ParsingMode::TolerantMode) : Void
       Binding.bg_QUrl_setUrl_const_QString_R_QUrl__ParsingMode(self, Qt::Converter::QString.wrap(url), mode)
     end
@@ -51901,6 +51930,10 @@ module Qt
       Qt::Converter::QString.unwrap(Binding.bg_QUrl_scheme_(self))
     end
     
+    def authority=(authority : String) : Void
+      Binding.bg_QUrl_setAuthority_const_QString_R(self, Qt::Converter::QString.wrap(authority))
+    end
+    
     def set_authority(authority : String, mode : Url::ParsingMode = Url::ParsingMode::TolerantMode) : Void
       Binding.bg_QUrl_setAuthority_const_QString_R_QUrl__ParsingMode(self, Qt::Converter::QString.wrap(authority), mode)
     end
@@ -51911,6 +51944,10 @@ module Qt
     
     def authority(options : Url::ComponentFormattingOptions) : String
       Qt::Converter::QString.unwrap(Binding.bg_QUrl_authority_QUrl__ComponentFormattingOptions(self, options))
+    end
+    
+    def user_info=(user_info : String) : Void
+      Binding.bg_QUrl_setUserInfo_const_QString_R(self, Qt::Converter::QString.wrap(user_info))
     end
     
     def set_user_info(user_info : String, mode : Url::ParsingMode = Url::ParsingMode::TolerantMode) : Void
@@ -51925,6 +51962,10 @@ module Qt
       Qt::Converter::QString.unwrap(Binding.bg_QUrl_userInfo_QUrl__ComponentFormattingOptions(self, options))
     end
     
+    def user_name=(user_name : String) : Void
+      Binding.bg_QUrl_setUserName_const_QString_R(self, Qt::Converter::QString.wrap(user_name))
+    end
+    
     def set_user_name(user_name : String, mode : Url::ParsingMode = Url::ParsingMode::DecodedMode) : Void
       Binding.bg_QUrl_setUserName_const_QString_R_QUrl__ParsingMode(self, Qt::Converter::QString.wrap(user_name), mode)
     end
@@ -51937,6 +51978,10 @@ module Qt
       Qt::Converter::QString.unwrap(Binding.bg_QUrl_userName_QUrl__ComponentFormattingOptions(self, options))
     end
     
+    def password=(password : String) : Void
+      Binding.bg_QUrl_setPassword_const_QString_R(self, Qt::Converter::QString.wrap(password))
+    end
+    
     def set_password(password : String, mode : Url::ParsingMode = Url::ParsingMode::DecodedMode) : Void
       Binding.bg_QUrl_setPassword_const_QString_R_QUrl__ParsingMode(self, Qt::Converter::QString.wrap(password), mode)
     end
@@ -51947,6 +51992,10 @@ module Qt
     
     def password(unnamed_arg_0 : Url::ComponentFormattingOptions) : String
       Qt::Converter::QString.unwrap(Binding.bg_QUrl_password_QUrl__ComponentFormattingOptions(self, unnamed_arg_0))
+    end
+    
+    def host=(host : String) : Void
+      Binding.bg_QUrl_setHost_const_QString_R(self, Qt::Converter::QString.wrap(host))
     end
     
     def set_host(host : String, mode : Url::ParsingMode = Url::ParsingMode::DecodedMode) : Void
@@ -51967,6 +52016,10 @@ module Qt
     
     def port(default_port : Int32 = -1) : Int32
       Binding.bg_QUrl_port_int(self, default_port)
+    end
+    
+    def path=(path : String) : Void
+      Binding.bg_QUrl_setPath_const_QString_R(self, Qt::Converter::QString.wrap(path))
     end
     
     def set_path(path : String, mode : Url::ParsingMode = Url::ParsingMode::DecodedMode) : Void
@@ -51991,6 +52044,10 @@ module Qt
     
     def has_query?() : Bool
       Binding.bg_QUrl_hasQuery_(self)
+    end
+    
+    def query=(query : String) : Void
+      Binding.bg_QUrl_setQuery_const_QString_R(self, Qt::Converter::QString.wrap(query))
     end
     
     def set_query(query : String, mode : Url::ParsingMode = Url::ParsingMode::TolerantMode) : Void
@@ -52019,6 +52076,10 @@ module Qt
     
     def fragment(options : Url::ComponentFormattingOptions) : String
       Qt::Converter::QString.unwrap(Binding.bg_QUrl_fragment_QUrl__ComponentFormattingOptions(self, options))
+    end
+    
+    def fragment=(fragment : String) : Void
+      Binding.bg_QUrl_setFragment_const_QString_R(self, Qt::Converter::QString.wrap(fragment))
     end
     
     def set_fragment(fragment : String, mode : Url::ParsingMode = Url::ParsingMode::TolerantMode) : Void
@@ -54858,109 +54919,109 @@ module Qt
       {% if T == Event %}
         self
       {% elsif T == TimerEvent %}
-        Binding.bg_QEvent_CAST_TimerEvent_(self).try {|ptr| TimerEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QTimerEvent_(self).try {|ptr| TimerEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ChildEvent %}
-        Binding.bg_QEvent_CAST_ChildEvent_(self).try {|ptr| ChildEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QChildEvent_(self).try {|ptr| ChildEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DynamicPropertyChangeEvent %}
-        Binding.bg_QEvent_CAST_DynamicPropertyChangeEvent_(self).try {|ptr| DynamicPropertyChangeEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QDynamicPropertyChangeEvent_(self).try {|ptr| DynamicPropertyChangeEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DeferredDeleteEvent %}
-        Binding.bg_QEvent_CAST_DeferredDeleteEvent_(self).try {|ptr| DeferredDeleteEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QDeferredDeleteEvent_(self).try {|ptr| DeferredDeleteEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == InputEvent %}
-        Binding.bg_QEvent_CAST_InputEvent_(self).try {|ptr| InputEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QInputEvent_(self).try {|ptr| InputEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == EnterEvent %}
-        Binding.bg_QEvent_CAST_EnterEvent_(self).try {|ptr| EnterEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QEnterEvent_(self).try {|ptr| EnterEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MouseEvent %}
-        Binding.bg_QEvent_CAST_MouseEvent_(self).try {|ptr| MouseEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QMouseEvent_(self).try {|ptr| MouseEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == HoverEvent %}
-        Binding.bg_QEvent_CAST_HoverEvent_(self).try {|ptr| HoverEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QHoverEvent_(self).try {|ptr| HoverEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == WheelEvent %}
-        Binding.bg_QEvent_CAST_WheelEvent_(self).try {|ptr| WheelEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QWheelEvent_(self).try {|ptr| WheelEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TabletEvent %}
-        Binding.bg_QEvent_CAST_TabletEvent_(self).try {|ptr| TabletEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QTabletEvent_(self).try {|ptr| TabletEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == NativeGestureEvent %}
-        Binding.bg_QEvent_CAST_NativeGestureEvent_(self).try {|ptr| NativeGestureEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QNativeGestureEvent_(self).try {|ptr| NativeGestureEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == KeyEvent %}
-        Binding.bg_QEvent_CAST_KeyEvent_(self).try {|ptr| KeyEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QKeyEvent_(self).try {|ptr| KeyEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FocusEvent %}
-        Binding.bg_QEvent_CAST_FocusEvent_(self).try {|ptr| FocusEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QFocusEvent_(self).try {|ptr| FocusEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PaintEvent %}
-        Binding.bg_QEvent_CAST_PaintEvent_(self).try {|ptr| PaintEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QPaintEvent_(self).try {|ptr| PaintEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MoveEvent %}
-        Binding.bg_QEvent_CAST_MoveEvent_(self).try {|ptr| MoveEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QMoveEvent_(self).try {|ptr| MoveEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ExposeEvent %}
-        Binding.bg_QEvent_CAST_ExposeEvent_(self).try {|ptr| ExposeEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QExposeEvent_(self).try {|ptr| ExposeEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PlatformSurfaceEvent %}
-        Binding.bg_QEvent_CAST_PlatformSurfaceEvent_(self).try {|ptr| PlatformSurfaceEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QPlatformSurfaceEvent_(self).try {|ptr| PlatformSurfaceEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ResizeEvent %}
-        Binding.bg_QEvent_CAST_ResizeEvent_(self).try {|ptr| ResizeEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QResizeEvent_(self).try {|ptr| ResizeEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == CloseEvent %}
-        Binding.bg_QEvent_CAST_CloseEvent_(self).try {|ptr| CloseEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QCloseEvent_(self).try {|ptr| CloseEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == IconDragEvent %}
-        Binding.bg_QEvent_CAST_IconDragEvent_(self).try {|ptr| IconDragEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QIconDragEvent_(self).try {|ptr| IconDragEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ShowEvent %}
-        Binding.bg_QEvent_CAST_ShowEvent_(self).try {|ptr| ShowEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QShowEvent_(self).try {|ptr| ShowEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == HideEvent %}
-        Binding.bg_QEvent_CAST_HideEvent_(self).try {|ptr| HideEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QHideEvent_(self).try {|ptr| HideEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ContextMenuEvent %}
-        Binding.bg_QEvent_CAST_ContextMenuEvent_(self).try {|ptr| ContextMenuEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QContextMenuEvent_(self).try {|ptr| ContextMenuEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == InputMethodEvent %}
-        Binding.bg_QEvent_CAST_InputMethodEvent_(self).try {|ptr| InputMethodEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QInputMethodEvent_(self).try {|ptr| InputMethodEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == InputMethodQueryEvent %}
-        Binding.bg_QEvent_CAST_InputMethodQueryEvent_(self).try {|ptr| InputMethodQueryEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QInputMethodQueryEvent_(self).try {|ptr| InputMethodQueryEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DropEvent %}
-        Binding.bg_QEvent_CAST_DropEvent_(self).try {|ptr| DropEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QDropEvent_(self).try {|ptr| DropEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DragMoveEvent %}
-        Binding.bg_QEvent_CAST_DragMoveEvent_(self).try {|ptr| DragMoveEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QDragMoveEvent_(self).try {|ptr| DragMoveEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DragEnterEvent %}
-        Binding.bg_QEvent_CAST_DragEnterEvent_(self).try {|ptr| DragEnterEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QDragEnterEvent_(self).try {|ptr| DragEnterEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DragLeaveEvent %}
-        Binding.bg_QEvent_CAST_DragLeaveEvent_(self).try {|ptr| DragLeaveEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QDragLeaveEvent_(self).try {|ptr| DragLeaveEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == HelpEvent %}
-        Binding.bg_QEvent_CAST_HelpEvent_(self).try {|ptr| HelpEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QHelpEvent_(self).try {|ptr| HelpEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == StatusTipEvent %}
-        Binding.bg_QEvent_CAST_StatusTipEvent_(self).try {|ptr| StatusTipEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QStatusTipEvent_(self).try {|ptr| StatusTipEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == WhatsThisClickedEvent %}
-        Binding.bg_QEvent_CAST_WhatsThisClickedEvent_(self).try {|ptr| WhatsThisClickedEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QWhatsThisClickedEvent_(self).try {|ptr| WhatsThisClickedEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ActionEvent %}
-        Binding.bg_QEvent_CAST_ActionEvent_(self).try {|ptr| ActionEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QActionEvent_(self).try {|ptr| ActionEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FileOpenEvent %}
-        Binding.bg_QEvent_CAST_FileOpenEvent_(self).try {|ptr| FileOpenEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QFileOpenEvent_(self).try {|ptr| FileOpenEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ToolBarChangeEvent %}
-        Binding.bg_QEvent_CAST_ToolBarChangeEvent_(self).try {|ptr| ToolBarChangeEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QToolBarChangeEvent_(self).try {|ptr| ToolBarChangeEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ShortcutEvent %}
-        Binding.bg_QEvent_CAST_ShortcutEvent_(self).try {|ptr| ShortcutEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QShortcutEvent_(self).try {|ptr| ShortcutEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == WindowStateChangeEvent %}
-        Binding.bg_QEvent_CAST_WindowStateChangeEvent_(self).try {|ptr| WindowStateChangeEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QWindowStateChangeEvent_(self).try {|ptr| WindowStateChangeEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TouchEvent %}
-        Binding.bg_QEvent_CAST_TouchEvent_(self).try {|ptr| TouchEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QTouchEvent_(self).try {|ptr| TouchEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ScrollPrepareEvent %}
-        Binding.bg_QEvent_CAST_ScrollPrepareEvent_(self).try {|ptr| ScrollPrepareEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QScrollPrepareEvent_(self).try {|ptr| ScrollPrepareEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ScrollEvent %}
-        Binding.bg_QEvent_CAST_ScrollEvent_(self).try {|ptr| ScrollEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QScrollEvent_(self).try {|ptr| ScrollEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ScreenOrientationChangeEvent %}
-        Binding.bg_QEvent_CAST_ScreenOrientationChangeEvent_(self).try {|ptr| ScreenOrientationChangeEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QScreenOrientationChangeEvent_(self).try {|ptr| ScreenOrientationChangeEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ApplicationStateChangeEvent %}
-        Binding.bg_QEvent_CAST_ApplicationStateChangeEvent_(self).try {|ptr| ApplicationStateChangeEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QApplicationStateChangeEvent_(self).try {|ptr| ApplicationStateChangeEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GestureEvent %}
-        Binding.bg_QEvent_CAST_GestureEvent_(self).try {|ptr| GestureEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QGestureEvent_(self).try {|ptr| GestureEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsSceneEvent %}
-        Binding.bg_QEvent_CAST_GraphicsSceneEvent_(self).try {|ptr| GraphicsSceneEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QGraphicsSceneEvent_(self).try {|ptr| GraphicsSceneEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsSceneMouseEvent %}
-        Binding.bg_QEvent_CAST_GraphicsSceneMouseEvent_(self).try {|ptr| GraphicsSceneMouseEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QGraphicsSceneMouseEvent_(self).try {|ptr| GraphicsSceneMouseEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsSceneWheelEvent %}
-        Binding.bg_QEvent_CAST_GraphicsSceneWheelEvent_(self).try {|ptr| GraphicsSceneWheelEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QGraphicsSceneWheelEvent_(self).try {|ptr| GraphicsSceneWheelEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsSceneContextMenuEvent %}
-        Binding.bg_QEvent_CAST_GraphicsSceneContextMenuEvent_(self).try {|ptr| GraphicsSceneContextMenuEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QGraphicsSceneContextMenuEvent_(self).try {|ptr| GraphicsSceneContextMenuEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsSceneHoverEvent %}
-        Binding.bg_QEvent_CAST_GraphicsSceneHoverEvent_(self).try {|ptr| GraphicsSceneHoverEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QGraphicsSceneHoverEvent_(self).try {|ptr| GraphicsSceneHoverEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsSceneHelpEvent %}
-        Binding.bg_QEvent_CAST_GraphicsSceneHelpEvent_(self).try {|ptr| GraphicsSceneHelpEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QGraphicsSceneHelpEvent_(self).try {|ptr| GraphicsSceneHelpEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsSceneDragDropEvent %}
-        Binding.bg_QEvent_CAST_GraphicsSceneDragDropEvent_(self).try {|ptr| GraphicsSceneDragDropEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QGraphicsSceneDragDropEvent_(self).try {|ptr| GraphicsSceneDragDropEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsSceneResizeEvent %}
-        Binding.bg_QEvent_CAST_GraphicsSceneResizeEvent_(self).try {|ptr| GraphicsSceneResizeEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QGraphicsSceneResizeEvent_(self).try {|ptr| GraphicsSceneResizeEvent.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsSceneMoveEvent %}
-        Binding.bg_QEvent_CAST_GraphicsSceneMoveEvent_(self).try {|ptr| GraphicsSceneMoveEvent.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QEvent_CAST_QGraphicsSceneMoveEvent_(self).try {|ptr| GraphicsSceneMoveEvent.bg_discover(ptr) unless ptr.null?}
       {% else %}
         {% raise "Can't cast #{@type} to #{T}" %}
       {% end %}
@@ -55259,11 +55320,7 @@ module Qt
       Binding.bg_QCoreApplication_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QCoreApplication_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QCoreApplication_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -55320,6 +55377,10 @@ module Qt
     
     def self.arguments() : Enumerable(String)
       StringList.new(unwrap: Binding.bg_QCoreApplication_arguments_STATIC_())
+    end
+    
+    def self.attribute=(attribute : ApplicationAttribute) : Void
+      Binding.bg_QCoreApplication_setAttribute_STATIC_Qt__ApplicationAttribute(attribute)
     end
     
     def self.set_attribute(attribute : ApplicationAttribute, on : Bool = true) : Void
@@ -55479,11 +55540,7 @@ module Qt
     result
     end
     
-    def self.translate(context : UInt8*, key : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QCoreApplication_translate_STATIC_const_char_X_const_char_X(context, key))
-    end
-    
-    def self.translate(context : UInt8*, key : UInt8*, disambiguation : UInt8*, n : Int32 = -1) : String
+    def self.translate(context : UInt8*, key : UInt8*, disambiguation : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QCoreApplication_translate_STATIC_const_char_X_const_char_X_const_char_X_int(context, key, disambiguation, n))
     end
     
@@ -55783,11 +55840,7 @@ module Qt
     
     @unwrap : Binding::QCommandLineParser*
     
-    def self.tr(source_text : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QCommandLineParser_tr_STATIC_const_char_X(source_text))
-    end
-    
-    def self.tr(source_text : UInt8*, disambiguation : UInt8*, n : Int32 = -1) : String
+    def self.tr(source_text : UInt8*, disambiguation : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QCommandLineParser_tr_STATIC_const_char_X_const_char_X_int(source_text, disambiguation, n))
     end
     
@@ -55946,11 +55999,7 @@ module Qt
       Binding.bg_QConcatenateTablesProxyModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QConcatenateTablesProxyModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QConcatenateTablesProxyModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -57838,8 +57887,16 @@ module Qt
       Binding.bg_QDeadlineTimer_remainingTimeNSecs_(self)
     end
     
+    def remaining_time=(msecs : Int64) : Void
+      Binding.bg_QDeadlineTimer_setRemainingTime_qint64(self, msecs)
+    end
+    
     def set_remaining_time(msecs : Int64, type : TimerType = TimerType::CoarseTimer) : Void
       Binding.bg_QDeadlineTimer_setRemainingTime_qint64_Qt__TimerType(self, msecs, type)
+    end
+    
+    def precise_remaining_time=(secs : Int64) : Void
+      Binding.bg_QDeadlineTimer_setPreciseRemainingTime_qint64(self, secs)
     end
     
     def set_precise_remaining_time(secs : Int64, nsecs : Int64 = 0i64, type : TimerType = TimerType::CoarseTimer) : Void
@@ -57854,8 +57911,16 @@ module Qt
       Binding.bg_QDeadlineTimer_deadlineNSecs_(self)
     end
     
+    def deadline=(msecs : Int64) : Void
+      Binding.bg_QDeadlineTimer_setDeadline_qint64(self, msecs)
+    end
+    
     def set_deadline(msecs : Int64, timer_type : TimerType = TimerType::CoarseTimer) : Void
       Binding.bg_QDeadlineTimer_setDeadline_qint64_Qt__TimerType(self, msecs, timer_type)
+    end
+    
+    def precise_deadline=(secs : Int64) : Void
+      Binding.bg_QDeadlineTimer_setPreciseDeadline_qint64(self, secs)
     end
     
     def set_precise_deadline(secs : Int64, nsecs : Int64 = 0i64, type : TimerType = TimerType::CoarseTimer) : Void
@@ -57967,11 +58032,7 @@ module Qt
       Binding.bg_QFileDevice_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QFileDevice_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QFileDevice_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -58831,11 +58892,7 @@ module Qt
       Binding.bg_QFile_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QFile_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QFile_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -60792,11 +60849,7 @@ module Qt
       Binding.bg_QFileSelector_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QFileSelector_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QFileSelector_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -61028,11 +61081,7 @@ module Qt
       Binding.bg_QFileSystemWatcher_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QFileSystemWatcher_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QFileSystemWatcher_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -61319,12 +61368,6 @@ module Qt
     @unwrap : Binding::QRunnable*
     
     abstract def run() : Void
-    def initialize()
-      result = Binding.bg_QRunnable__CONSTRUCT_()
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    end
-    
     def auto_delete() : Bool
       Binding.bg_QRunnable_autoDelete_(self)
     end
@@ -61368,11 +61411,7 @@ module Qt
       Binding.bg_QIdentityProxyModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QIdentityProxyModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QIdentityProxyModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -62626,11 +62665,7 @@ module Qt
       Binding.bg_QItemSelectionModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QItemSelectionModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QItemSelectionModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -64205,11 +64240,7 @@ module Qt
       Binding.bg_QLibrary_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QLibrary_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QLibrary_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -64927,32 +64958,32 @@ module Qt
       Point.new(unwrap: Binding.bg_QPoint__OPERATOR_assign_const_QPoint_R(pointerof(@unwrap), unnamed_arg_0))
     end
     
-    def ==(unnamed_arg_0 : Point) : Bool
-      Binding.bg_QPoint__OPERATOR_eq_const_QPoint_R(pointerof(@unwrap), unnamed_arg_0)
+    def ==(p2 : Point) : Bool
+      Binding.bg_QPoint__OPERATOR_eq_const_QPoint_R(pointerof(@unwrap), p2)
     end
     
-    def !=(unnamed_arg_0 : Point) : Bool
-      Binding.bg_QPoint__OPERATOR_ne_const_QPoint_R(pointerof(@unwrap), unnamed_arg_0)
+    def !=(p2 : Point) : Bool
+      Binding.bg_QPoint__OPERATOR_ne_const_QPoint_R(pointerof(@unwrap), p2)
     end
     
-    def +(unnamed_arg_0 : Point) : Point
-      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_add_const_QPoint_R(pointerof(@unwrap), unnamed_arg_0))
+    def +(p2 : Point) : Point
+      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_add_const_QPoint_R(pointerof(@unwrap), p2))
     end
     
-    def -(unnamed_arg_0 : Point) : Point
-      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_sub_const_QPoint_R(pointerof(@unwrap), unnamed_arg_0))
+    def -(p2 : Point) : Point
+      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_sub_const_QPoint_R(pointerof(@unwrap), p2))
     end
     
-    def *(unnamed_arg_0 : Float32) : Point
-      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_mul_float(pointerof(@unwrap), unnamed_arg_0))
+    def *(factor : Float32) : Point
+      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_mul_float(pointerof(@unwrap), factor))
     end
     
-    def *(unnamed_arg_0 : Float64) : Point
-      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_mul_double(pointerof(@unwrap), unnamed_arg_0))
+    def *(factor : Float64) : Point
+      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_mul_double(pointerof(@unwrap), factor))
     end
     
-    def *(unnamed_arg_0 : Int32) : Point
-      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_mul_int(pointerof(@unwrap), unnamed_arg_0))
+    def *(factor : Int32) : Point
+      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_mul_int(pointerof(@unwrap), factor))
     end
     
     def +() : Point
@@ -64963,8 +64994,8 @@ module Qt
       Point.new(unwrap: Binding.bg_QPoint__OPERATOR_neg_(pointerof(@unwrap)))
     end
     
-    def /(unnamed_arg_0 : Float64) : Point
-      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_div_qreal(pointerof(@unwrap), unnamed_arg_0))
+    def /(c : Float64) : Point
+      Point.new(unwrap: Binding.bg_QPoint__OPERATOR_div_qreal(pointerof(@unwrap), c))
     end
     
     def *(m : Matrix) : Point
@@ -65082,24 +65113,24 @@ module Qt
       PointF.new(unwrap: Binding.bg_QPointF__OPERATOR_assign_const_QPointF_R(pointerof(@unwrap), unnamed_arg_0))
     end
     
-    def ==(unnamed_arg_0 : PointF) : Bool
-      Binding.bg_QPointF__OPERATOR_eq_const_QPointF_R(pointerof(@unwrap), unnamed_arg_0)
+    def ==(p2 : PointF) : Bool
+      Binding.bg_QPointF__OPERATOR_eq_const_QPointF_R(pointerof(@unwrap), p2)
     end
     
-    def !=(unnamed_arg_0 : PointF) : Bool
-      Binding.bg_QPointF__OPERATOR_ne_const_QPointF_R(pointerof(@unwrap), unnamed_arg_0)
+    def !=(p2 : PointF) : Bool
+      Binding.bg_QPointF__OPERATOR_ne_const_QPointF_R(pointerof(@unwrap), p2)
     end
     
-    def +(unnamed_arg_0 : PointF) : PointF
-      PointF.new(unwrap: Binding.bg_QPointF__OPERATOR_add_const_QPointF_R(pointerof(@unwrap), unnamed_arg_0))
+    def +(p2 : PointF) : PointF
+      PointF.new(unwrap: Binding.bg_QPointF__OPERATOR_add_const_QPointF_R(pointerof(@unwrap), p2))
     end
     
-    def -(unnamed_arg_0 : PointF) : PointF
-      PointF.new(unwrap: Binding.bg_QPointF__OPERATOR_sub_const_QPointF_R(pointerof(@unwrap), unnamed_arg_0))
+    def -(p2 : PointF) : PointF
+      PointF.new(unwrap: Binding.bg_QPointF__OPERATOR_sub_const_QPointF_R(pointerof(@unwrap), p2))
     end
     
-    def *(unnamed_arg_0 : Float64) : PointF
-      PointF.new(unwrap: Binding.bg_QPointF__OPERATOR_mul_qreal(pointerof(@unwrap), unnamed_arg_0))
+    def *(c : Float64) : PointF
+      PointF.new(unwrap: Binding.bg_QPointF__OPERATOR_mul_qreal(pointerof(@unwrap), c))
     end
     
     def +() : PointF
@@ -65110,8 +65141,8 @@ module Qt
       PointF.new(unwrap: Binding.bg_QPointF__OPERATOR_neg_(pointerof(@unwrap)))
     end
     
-    def /(unnamed_arg_0 : Float64) : PointF
-      PointF.new(unwrap: Binding.bg_QPointF__OPERATOR_div_qreal(pointerof(@unwrap), unnamed_arg_0))
+    def /(divisor : Float64) : PointF
+      PointF.new(unwrap: Binding.bg_QPointF__OPERATOR_div_qreal(pointerof(@unwrap), divisor))
     end
     
     def *(m : Matrix) : PointF
@@ -65700,12 +65731,12 @@ module Qt
       Margins.bg_discover(Binding.bg_QMargins__OPERATOR_assign_const_QMargins_R(self, unnamed_arg_0))
     end
     
-    def ==(unnamed_arg_0 : Margins) : Bool
-      Binding.bg_QMargins__OPERATOR_eq_const_QMargins_R(self, unnamed_arg_0)
+    def ==(m2 : Margins) : Bool
+      Binding.bg_QMargins__OPERATOR_eq_const_QMargins_R(self, m2)
     end
     
-    def !=(unnamed_arg_0 : Margins) : Bool
-      Binding.bg_QMargins__OPERATOR_ne_const_QMargins_R(self, unnamed_arg_0)
+    def !=(m2 : Margins) : Bool
+      Binding.bg_QMargins__OPERATOR_ne_const_QMargins_R(self, m2)
     end
     
     def +(m2 : Margins) : Margins
@@ -66432,11 +66463,7 @@ module Qt
       Binding.bg_QMimeData_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QMimeData_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QMimeData_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -66970,11 +66997,7 @@ module Qt
       Binding.bg_QObjectCleanupHandler_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QObjectCleanupHandler_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QObjectCleanupHandler_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -67381,11 +67404,7 @@ module Qt
       Binding.bg_QParallelAnimationGroup_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QParallelAnimationGroup_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QParallelAnimationGroup_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -67725,11 +67744,7 @@ module Qt
       Binding.bg_QPauseAnimation_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QPauseAnimation_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QPauseAnimation_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -68166,11 +68181,7 @@ module Qt
       Binding.bg_QProcess_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QProcess_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QProcess_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -68967,11 +68978,7 @@ module Qt
       Binding.bg_QVariantAnimation_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QVariantAnimation_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QVariantAnimation_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -69416,11 +69423,7 @@ module Qt
       Binding.bg_QPropertyAnimation_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QPropertyAnimation_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QPropertyAnimation_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -70272,28 +70275,28 @@ module Qt
       Size.new(unwrap: Binding.bg_QSize__OPERATOR_assign_const_QSize_R(pointerof(@unwrap), unnamed_arg_0))
     end
     
-    def ==(unnamed_arg_0 : Size) : Bool
-      Binding.bg_QSize__OPERATOR_eq_const_QSize_R(pointerof(@unwrap), unnamed_arg_0)
+    def ==(s2 : Size) : Bool
+      Binding.bg_QSize__OPERATOR_eq_const_QSize_R(pointerof(@unwrap), s2)
     end
     
-    def !=(unnamed_arg_0 : Size) : Bool
-      Binding.bg_QSize__OPERATOR_ne_const_QSize_R(pointerof(@unwrap), unnamed_arg_0)
+    def !=(s2 : Size) : Bool
+      Binding.bg_QSize__OPERATOR_ne_const_QSize_R(pointerof(@unwrap), s2)
     end
     
-    def +(unnamed_arg_0 : Size) : Size
-      Size.new(unwrap: Binding.bg_QSize__OPERATOR_add_const_QSize_R(pointerof(@unwrap), unnamed_arg_0))
+    def +(s2 : Size) : Size
+      Size.new(unwrap: Binding.bg_QSize__OPERATOR_add_const_QSize_R(pointerof(@unwrap), s2))
     end
     
-    def -(unnamed_arg_0 : Size) : Size
-      Size.new(unwrap: Binding.bg_QSize__OPERATOR_sub_const_QSize_R(pointerof(@unwrap), unnamed_arg_0))
+    def -(s2 : Size) : Size
+      Size.new(unwrap: Binding.bg_QSize__OPERATOR_sub_const_QSize_R(pointerof(@unwrap), s2))
     end
     
-    def *(unnamed_arg_0 : Float64) : Size
-      Size.new(unwrap: Binding.bg_QSize__OPERATOR_mul_qreal(pointerof(@unwrap), unnamed_arg_0))
+    def *(c : Float64) : Size
+      Size.new(unwrap: Binding.bg_QSize__OPERATOR_mul_qreal(pointerof(@unwrap), c))
     end
     
-    def /(unnamed_arg_0 : Float64) : Size
-      Size.new(unwrap: Binding.bg_QSize__OPERATOR_div_qreal(pointerof(@unwrap), unnamed_arg_0))
+    def /(c : Float64) : Size
+      Size.new(unwrap: Binding.bg_QSize__OPERATOR_div_qreal(pointerof(@unwrap), c))
     end
     
     def to_unsafe
@@ -70434,28 +70437,28 @@ module Qt
       SizeF.new(unwrap: Binding.bg_QSizeF__OPERATOR_assign_const_QSizeF_R(pointerof(@unwrap), unnamed_arg_0))
     end
     
-    def ==(unnamed_arg_0 : SizeF) : Bool
-      Binding.bg_QSizeF__OPERATOR_eq_const_QSizeF_R(pointerof(@unwrap), unnamed_arg_0)
+    def ==(s2 : SizeF) : Bool
+      Binding.bg_QSizeF__OPERATOR_eq_const_QSizeF_R(pointerof(@unwrap), s2)
     end
     
-    def !=(unnamed_arg_0 : SizeF) : Bool
-      Binding.bg_QSizeF__OPERATOR_ne_const_QSizeF_R(pointerof(@unwrap), unnamed_arg_0)
+    def !=(s2 : SizeF) : Bool
+      Binding.bg_QSizeF__OPERATOR_ne_const_QSizeF_R(pointerof(@unwrap), s2)
     end
     
-    def +(unnamed_arg_0 : SizeF) : SizeF
-      SizeF.new(unwrap: Binding.bg_QSizeF__OPERATOR_add_const_QSizeF_R(pointerof(@unwrap), unnamed_arg_0))
+    def +(s2 : SizeF) : SizeF
+      SizeF.new(unwrap: Binding.bg_QSizeF__OPERATOR_add_const_QSizeF_R(pointerof(@unwrap), s2))
     end
     
-    def -(unnamed_arg_0 : SizeF) : SizeF
-      SizeF.new(unwrap: Binding.bg_QSizeF__OPERATOR_sub_const_QSizeF_R(pointerof(@unwrap), unnamed_arg_0))
+    def -(s2 : SizeF) : SizeF
+      SizeF.new(unwrap: Binding.bg_QSizeF__OPERATOR_sub_const_QSizeF_R(pointerof(@unwrap), s2))
     end
     
-    def *(unnamed_arg_0 : Float64) : SizeF
-      SizeF.new(unwrap: Binding.bg_QSizeF__OPERATOR_mul_qreal(pointerof(@unwrap), unnamed_arg_0))
+    def *(c : Float64) : SizeF
+      SizeF.new(unwrap: Binding.bg_QSizeF__OPERATOR_mul_qreal(pointerof(@unwrap), c))
     end
     
-    def /(unnamed_arg_0 : Float64) : SizeF
-      SizeF.new(unwrap: Binding.bg_QSizeF__OPERATOR_div_qreal(pointerof(@unwrap), unnamed_arg_0))
+    def /(c : Float64) : SizeF
+      SizeF.new(unwrap: Binding.bg_QSizeF__OPERATOR_div_qreal(pointerof(@unwrap), c))
     end
     
     def to_unsafe
@@ -70787,12 +70790,12 @@ module Qt
       Rect.new(unwrap: Binding.bg_QRect__OPERATOR_assign_const_QRect_R(pointerof(@unwrap), unnamed_arg_0))
     end
     
-    def ==(unnamed_arg_0 : Rect) : Bool
-      Binding.bg_QRect__OPERATOR_eq_const_QRect_R(pointerof(@unwrap), unnamed_arg_0)
+    def ==(r2 : Rect) : Bool
+      Binding.bg_QRect__OPERATOR_eq_const_QRect_R(pointerof(@unwrap), r2)
     end
     
-    def !=(unnamed_arg_0 : Rect) : Bool
-      Binding.bg_QRect__OPERATOR_ne_const_QRect_R(pointerof(@unwrap), unnamed_arg_0)
+    def !=(r2 : Rect) : Bool
+      Binding.bg_QRect__OPERATOR_ne_const_QRect_R(pointerof(@unwrap), r2)
     end
     
     def +(margins : Margins) : Rect
@@ -71141,12 +71144,12 @@ module Qt
       RectF.new(unwrap: Binding.bg_QRectF__OPERATOR_assign_const_QRectF_R(pointerof(@unwrap), unnamed_arg_0))
     end
     
-    def ==(unnamed_arg_0 : RectF) : Bool
-      Binding.bg_QRectF__OPERATOR_eq_const_QRectF_R(pointerof(@unwrap), unnamed_arg_0)
+    def ==(r2 : RectF) : Bool
+      Binding.bg_QRectF__OPERATOR_eq_const_QRectF_R(pointerof(@unwrap), r2)
     end
     
-    def !=(unnamed_arg_0 : RectF) : Bool
-      Binding.bg_QRectF__OPERATOR_ne_const_QRectF_R(pointerof(@unwrap), unnamed_arg_0)
+    def !=(r2 : RectF) : Bool
+      Binding.bg_QRectF__OPERATOR_ne_const_QRectF_R(pointerof(@unwrap), r2)
     end
     
     def +(rhs : MarginsF) : RectF
@@ -71319,11 +71322,7 @@ module Qt
       Binding.bg_QSaveFile_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSaveFile_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSaveFile_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -72176,11 +72175,7 @@ module Qt
       Binding.bg_QSequentialAnimationGroup_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSequentialAnimationGroup_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSequentialAnimationGroup_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -72542,11 +72537,7 @@ module Qt
       Binding.bg_QSettings_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSettings_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSettings_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -73308,11 +73299,7 @@ module Qt
       Binding.bg_QSharedMemory_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSharedMemory_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSharedMemory_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -73649,11 +73636,7 @@ module Qt
       Binding.bg_QSignalMapper_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSignalMapper_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSignalMapper_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -73955,11 +73938,7 @@ module Qt
       Binding.bg_QSocketNotifier_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSocketNotifier_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSocketNotifier_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -74199,11 +74178,7 @@ module Qt
       Binding.bg_QSortFilterProxyModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSortFilterProxyModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSortFilterProxyModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -75641,11 +75616,7 @@ module Qt
       Binding.bg_QStringListModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QStringListModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QStringListModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -76625,6 +76596,10 @@ module Qt
     BindgenHelper.set_crystal_object(result, self)
     end
     
+    def key=(key : String) : Void
+      Binding.bg_QSystemSemaphore_setKey_const_QString_R(self, Qt::Converter::QString.wrap(key))
+    end
+    
     def set_key(key : String, initial_value : Int32 = 0, mode : SystemSemaphore::AccessMode = SystemSemaphore::AccessMode::Open) : Void
       Binding.bg_QSystemSemaphore_setKey_const_QString_R_int_QSystemSemaphore__AccessMode(self, Qt::Converter::QString.wrap(key), initial_value, mode)
     end
@@ -76756,11 +76731,7 @@ module Qt
       Binding.bg_QTemporaryFile_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTemporaryFile_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTemporaryFile_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -77815,12 +77786,6 @@ module Qt
     end
     
     abstract def mib_enum() : Int32
-    protected def initialize()
-      result = Binding.bg_QTextCodec__CONSTRUCT_()
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    end
-    
     @[BindgenWrapper("QTextCodec::ConversionFlag")]
     enum ConversionFlag : UInt32
       DefaultConversion = 0
@@ -77957,11 +77922,7 @@ module Qt
       Binding.bg_QThread_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QThread_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QThread_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -78183,11 +78144,7 @@ module Qt
       Binding.bg_QThreadPool_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QThreadPool_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QThreadPool_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -78463,11 +78420,7 @@ module Qt
       Binding.bg_QTimeLine_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTimeLine_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTimeLine_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -78836,11 +78789,7 @@ module Qt
       Binding.bg_QTimer_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTimer_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTimer_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -79433,11 +79382,7 @@ module Qt
       Binding.bg_QTranslator_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTranslator_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTranslator_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -79452,8 +79397,7 @@ module Qt
       ([@type] + @type.ancestors).select(&.<(Translator)).map{|x| methods = methods + x.methods}
       forwarded = [] of String
       [
-        {"bg_QTranslator_translate_const_char_X_const_char_X", "translate", ["UInt8*", "UInt8*"] of String},
-        {"bg_QTranslator_translate_const_char_X_const_char_X_const_char_X_int", "translate", ["UInt8*", "UInt8*", "UInt8*", "Int32"] of String},
+        {"bg_QTranslator_translate_const_char_X_const_char_X_const_char_X_int", "translate", ["UInt8*", "UInt8*", "UInt8*?", "Int32"] of String},
         {"bg_QTranslator_isEmpty_", "empty?", [] of String},
         {"bg_QObject_event_QEvent_X", "event", ["Event"] of String},
         {"bg_QObject_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "Event"] of String},
@@ -79479,7 +79423,6 @@ module Qt
       end
     %}
     jump_table = Binding::BgJumptable_QTranslator.new(
-      bg_QTranslator_translate_const_char_X_const_char_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QTranslator_translate_const_char_X_const_char_X") %} Proc(Void*, UInt8*, UInt8*, Binding::CrystalString*).new{|_crystal_, context, source_text| BindgenHelper.rescued(Pointer(Binding::CrystalString).malloc(1)) { Pointer(Binding::CrystalString).malloc(1, Qt::Converter::QString.wrap(_crystal_.as(typeof(self)).translate(context, source_text))) } } {% else %} nil {% end %}),
       bg_QTranslator_translate_const_char_X_const_char_X_const_char_X_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QTranslator_translate_const_char_X_const_char_X_const_char_X_int") %} Proc(Void*, UInt8*, UInt8*, UInt8*, Int32, Binding::CrystalString*).new{|_crystal_, context, source_text, disambiguation, n| BindgenHelper.rescued(Pointer(Binding::CrystalString).malloc(1)) { Pointer(Binding::CrystalString).malloc(1, Qt::Converter::QString.wrap(_crystal_.as(typeof(self)).translate(context, source_text, disambiguation, n))) } } {% else %} nil {% end %}),
       bg_QTranslator_isEmpty_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QTranslator_isEmpty_") %} Proc(Void*, Bool).new{|_crystal_| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).empty?() } } {% else %} nil {% end %}),
       bg_QObject_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
@@ -79495,12 +79438,8 @@ module Qt
     Binding.bg_BgInherit_QTranslator_SET_META_BindgenQtMetaObject(result, self.class.bg_meta_object)
     end
     
-    def translate(context : UInt8*, source_text : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTranslator_translate_const_char_X_const_char_X(self, context, source_text))
-    end
-    
     @[BindgenWrapper]
-    def translate(context : UInt8*, source_text : UInt8*, disambiguation : UInt8*, n : Int32 = -1) : String
+    def translate(context : UInt8*, source_text : UInt8*, disambiguation : UInt8*? = nil, n : Int32 = -1) : String
       {% unless @type.annotation(BindgenWrapper) %}
       {% if @type.has_method?("superclass") %}
         if (_superclass_ = superclass).responds_to?(:translate)
@@ -79682,7 +79621,7 @@ module Qt
     private class Superclass
       def initialize(@myself : Translator)
       end
-      def translate(context : UInt8*, source_text : UInt8*, disambiguation : UInt8*, n : Int32 = -1) : String
+      def translate(context : UInt8*, source_text : UInt8*, disambiguation : UInt8*? = nil, n : Int32 = -1) : String
         Qt::Converter::QString.unwrap(Binding.bg_QTranslator_translate_SUPER_const_char_X_const_char_X_const_char_X_int(@myself, context, source_text, disambiguation, n))
       end
       
@@ -79739,11 +79678,7 @@ module Qt
       Binding.bg_QTransposeProxyModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTransposeProxyModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTransposeProxyModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -83361,11 +83296,11 @@ module Qt
       Binding.bg_QInputEvent_setModifiers_Qt__KeyboardModifiers(self, amodifiers)
     end
     
-    def timestamp() : UInt64
+    def timestamp() : LibC::ULong
       Binding.bg_QInputEvent_timestamp_(self)
     end
     
-    def timestamp=(atimestamp : UInt64) : Void
+    def timestamp=(atimestamp : LibC::ULong) : Void
       Binding.bg_QInputEvent_setTimestamp_ulong(self, atimestamp)
     end
     
@@ -83387,11 +83322,11 @@ module Qt
       Binding.bg_QInputEvent_modState_SETTER_Qt__KeyboardModifiers(self, mod_state)
     end
     
-    private def ts() : UInt64
+    private def ts() : LibC::ULong
       Binding.bg_QInputEvent_ts_GETTER_(self)
     end
     
-    private def ts=(ts : UInt64) : Void
+    private def ts=(ts : LibC::ULong) : Void
       Binding.bg_QInputEvent_ts_SETTER_ulong(self, ts)
     end
     
@@ -84183,7 +84118,7 @@ module Qt
   class NativeGestureEvent < InputEvent
     include BindgenHelper::Wrapper
     
-    def initialize(type : NativeGestureType, dev : TouchDevice, local_pos : PointF, window_pos : PointF, screen_pos : PointF, value : Float64, sequence_id : UInt64, int_argument : UInt64)
+    def initialize(type : NativeGestureType, dev : TouchDevice, local_pos : PointF, window_pos : PointF, screen_pos : PointF, value : Float64, sequence_id : LibC::ULong, int_argument : UInt64)
       result = Binding.bg_QNativeGestureEvent__CONSTRUCT_Qt__NativeGestureType_const_QTouchDevice_X_const_QPointF_R_const_QPointF_R_const_QPointF_R_qreal_ulong_quint64(type, (dev.try(&.to_unsafe) || Pointer(Binding::QTouchDevice).null), local_pos, window_pos, screen_pos, value, sequence_id, int_argument)
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
@@ -84271,11 +84206,11 @@ module Qt
       Binding.bg_QNativeGestureEvent_mRealValue_SETTER_qreal(self, m_real_value)
     end
     
-    private def m_sequence_id() : UInt64
+    private def m_sequence_id() : LibC::ULong
       Binding.bg_QNativeGestureEvent_mSequenceId_GETTER_(self)
     end
     
-    private def m_sequence_id=(m_sequence_id : UInt64) : Void
+    private def m_sequence_id=(m_sequence_id : LibC::ULong) : Void
       Binding.bg_QNativeGestureEvent_mSequenceId_SETTER_ulong(self, m_sequence_id)
     end
     
@@ -85108,6 +85043,10 @@ module Qt
       result = Binding.bg_QInputMethodEvent__CONSTRUCT_const_QString_R_const_QList_QInputMethodEvent__Attribute__R(Qt::Converter::QString.wrap(preedit_text), BindgenHelper.wrap_container(Container_QList_QInputMethodEvent__Attribute_, attributes).to_unsafe)
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
+    end
+    
+    def commit_string=(commit_string : String) : Void
+      Binding.bg_QInputMethodEvent_setCommitString_const_QString_R(self, Qt::Converter::QString.wrap(commit_string))
     end
     
     def set_commit_string(commit_string : String, replace_from : Int32 = 0, replace_length : Int32 = 0) : Void
@@ -86816,6 +86755,10 @@ module Qt
       Binding.bg_QFont_styleStrategy_(self)
     end
     
+    def style_hint=(unnamed_arg_0 : Font::StyleHint) : Void
+      Binding.bg_QFont_setStyleHint_QFont__StyleHint(self, unnamed_arg_0)
+    end
+    
     def set_style_hint(unnamed_arg_0 : Font::StyleHint, unnamed_arg_1 : Font::StyleStrategy = Font::StyleStrategy::PreferDefault) : Void
       Binding.bg_QFont_setStyleHint_QFont__StyleHint_QFont__StyleStrategy(self, unnamed_arg_0, unnamed_arg_1)
     end
@@ -87764,167 +87707,167 @@ module Qt
       {% if T == PaintDevice %}
         self
       {% elsif T == Image %}
-        Binding.bg_QPaintDevice_CAST_Image_(self).try {|ptr| Image.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QImage_(self).try {|ptr| Image.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Pixmap %}
-        Binding.bg_QPaintDevice_CAST_Pixmap_(self).try {|ptr| Pixmap.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QPixmap_(self).try {|ptr| Pixmap.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Bitmap %}
-        Binding.bg_QPaintDevice_CAST_Bitmap_(self).try {|ptr| Bitmap.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QBitmap_(self).try {|ptr| Bitmap.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PaintDeviceWindow %}
-        Binding.bg_QPaintDevice_CAST_PaintDeviceWindow_(self).try {|ptr| PaintDeviceWindow.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QPaintDeviceWindow_(self).try {|ptr| PaintDeviceWindow.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PagedPaintDevice %}
-        Binding.bg_QPaintDevice_CAST_PagedPaintDevice_(self).try {|ptr| PagedPaintDevice.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QPagedPaintDevice_(self).try {|ptr| PagedPaintDevice.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PdfWriter %}
-        Binding.bg_QPaintDevice_CAST_PdfWriter_(self).try {|ptr| PdfWriter.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QPdfWriter_(self).try {|ptr| PdfWriter.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Picture %}
-        Binding.bg_QPaintDevice_CAST_Picture_(self).try {|ptr| Picture.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QPicture_(self).try {|ptr| Picture.bg_discover(ptr) unless ptr.null?}
       {% elsif T == RasterWindow %}
-        Binding.bg_QPaintDevice_CAST_RasterWindow_(self).try {|ptr| RasterWindow.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QRasterWindow_(self).try {|ptr| RasterWindow.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Widget %}
-        Binding.bg_QPaintDevice_CAST_Widget_(self).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QWidget_(self).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractButton %}
-        Binding.bg_QPaintDevice_CAST_AbstractButton_(self).try {|ptr| AbstractButton.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QAbstractButton_(self).try {|ptr| AbstractButton.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractSpinBox %}
-        Binding.bg_QPaintDevice_CAST_AbstractSpinBox_(self).try {|ptr| AbstractSpinBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QAbstractSpinBox_(self).try {|ptr| AbstractSpinBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractSlider %}
-        Binding.bg_QPaintDevice_CAST_AbstractSlider_(self).try {|ptr| AbstractSlider.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QAbstractSlider_(self).try {|ptr| AbstractSlider.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Slider %}
-        Binding.bg_QPaintDevice_CAST_Slider_(self).try {|ptr| Slider.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QSlider_(self).try {|ptr| Slider.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TabBar %}
-        Binding.bg_QPaintDevice_CAST_TabBar_(self).try {|ptr| TabBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QTabBar_(self).try {|ptr| TabBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TabWidget %}
-        Binding.bg_QPaintDevice_CAST_TabWidget_(self).try {|ptr| TabWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QTabWidget_(self).try {|ptr| TabWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == RubberBand %}
-        Binding.bg_QPaintDevice_CAST_RubberBand_(self).try {|ptr| RubberBand.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QRubberBand_(self).try {|ptr| RubberBand.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Frame %}
-        Binding.bg_QPaintDevice_CAST_Frame_(self).try {|ptr| Frame.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QFrame_(self).try {|ptr| Frame.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractScrollArea %}
-        Binding.bg_QPaintDevice_CAST_AbstractScrollArea_(self).try {|ptr| AbstractScrollArea.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QAbstractScrollArea_(self).try {|ptr| AbstractScrollArea.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractItemView %}
-        Binding.bg_QPaintDevice_CAST_AbstractItemView_(self).try {|ptr| AbstractItemView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QAbstractItemView_(self).try {|ptr| AbstractItemView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == CalendarWidget %}
-        Binding.bg_QPaintDevice_CAST_CalendarWidget_(self).try {|ptr| CalendarWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QCalendarWidget_(self).try {|ptr| CalendarWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == CheckBox %}
-        Binding.bg_QPaintDevice_CAST_CheckBox_(self).try {|ptr| CheckBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QCheckBox_(self).try {|ptr| CheckBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Dialog %}
-        Binding.bg_QPaintDevice_CAST_Dialog_(self).try {|ptr| Dialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QDialog_(self).try {|ptr| Dialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ColorDialog %}
-        Binding.bg_QPaintDevice_CAST_ColorDialog_(self).try {|ptr| ColorDialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QColorDialog_(self).try {|ptr| ColorDialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ColumnView %}
-        Binding.bg_QPaintDevice_CAST_ColumnView_(self).try {|ptr| ColumnView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QColumnView_(self).try {|ptr| ColumnView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ComboBox %}
-        Binding.bg_QPaintDevice_CAST_ComboBox_(self).try {|ptr| ComboBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QComboBox_(self).try {|ptr| ComboBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PushButton %}
-        Binding.bg_QPaintDevice_CAST_PushButton_(self).try {|ptr| PushButton.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QPushButton_(self).try {|ptr| PushButton.bg_discover(ptr) unless ptr.null?}
       {% elsif T == CommandLinkButton %}
-        Binding.bg_QPaintDevice_CAST_CommandLinkButton_(self).try {|ptr| CommandLinkButton.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QCommandLinkButton_(self).try {|ptr| CommandLinkButton.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DateTimeEdit %}
-        Binding.bg_QPaintDevice_CAST_DateTimeEdit_(self).try {|ptr| DateTimeEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QDateTimeEdit_(self).try {|ptr| DateTimeEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TimeEdit %}
-        Binding.bg_QPaintDevice_CAST_TimeEdit_(self).try {|ptr| TimeEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QTimeEdit_(self).try {|ptr| TimeEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DateEdit %}
-        Binding.bg_QPaintDevice_CAST_DateEdit_(self).try {|ptr| DateEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QDateEdit_(self).try {|ptr| DateEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DesktopWidget %}
-        Binding.bg_QPaintDevice_CAST_DesktopWidget_(self).try {|ptr| DesktopWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QDesktopWidget_(self).try {|ptr| DesktopWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Dial %}
-        Binding.bg_QPaintDevice_CAST_Dial_(self).try {|ptr| Dial.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QDial_(self).try {|ptr| Dial.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DialogButtonBox %}
-        Binding.bg_QPaintDevice_CAST_DialogButtonBox_(self).try {|ptr| DialogButtonBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QDialogButtonBox_(self).try {|ptr| DialogButtonBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DockWidget %}
-        Binding.bg_QPaintDevice_CAST_DockWidget_(self).try {|ptr| DockWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QDockWidget_(self).try {|ptr| DockWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ErrorMessage %}
-        Binding.bg_QPaintDevice_CAST_ErrorMessage_(self).try {|ptr| ErrorMessage.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QErrorMessage_(self).try {|ptr| ErrorMessage.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FileDialog %}
-        Binding.bg_QPaintDevice_CAST_FileDialog_(self).try {|ptr| FileDialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QFileDialog_(self).try {|ptr| FileDialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FocusFrame %}
-        Binding.bg_QPaintDevice_CAST_FocusFrame_(self).try {|ptr| FocusFrame.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QFocusFrame_(self).try {|ptr| FocusFrame.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FontComboBox %}
-        Binding.bg_QPaintDevice_CAST_FontComboBox_(self).try {|ptr| FontComboBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QFontComboBox_(self).try {|ptr| FontComboBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FontDialog %}
-        Binding.bg_QPaintDevice_CAST_FontDialog_(self).try {|ptr| FontDialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QFontDialog_(self).try {|ptr| FontDialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ScrollArea %}
-        Binding.bg_QPaintDevice_CAST_ScrollArea_(self).try {|ptr| ScrollArea.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QScrollArea_(self).try {|ptr| ScrollArea.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsView %}
-        Binding.bg_QPaintDevice_CAST_GraphicsView_(self).try {|ptr| GraphicsView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QGraphicsView_(self).try {|ptr| GraphicsView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GroupBox %}
-        Binding.bg_QPaintDevice_CAST_GroupBox_(self).try {|ptr| GroupBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QGroupBox_(self).try {|ptr| GroupBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == HeaderView %}
-        Binding.bg_QPaintDevice_CAST_HeaderView_(self).try {|ptr| HeaderView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QHeaderView_(self).try {|ptr| HeaderView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == LineEdit %}
-        Binding.bg_QPaintDevice_CAST_LineEdit_(self).try {|ptr| LineEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QLineEdit_(self).try {|ptr| LineEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == InputDialog %}
-        Binding.bg_QPaintDevice_CAST_InputDialog_(self).try {|ptr| InputDialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QInputDialog_(self).try {|ptr| InputDialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == KeySequenceEdit %}
-        Binding.bg_QPaintDevice_CAST_KeySequenceEdit_(self).try {|ptr| KeySequenceEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QKeySequenceEdit_(self).try {|ptr| KeySequenceEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Label %}
-        Binding.bg_QPaintDevice_CAST_Label_(self).try {|ptr| Label.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QLabel_(self).try {|ptr| Label.bg_discover(ptr) unless ptr.null?}
       {% elsif T == LcdNumber %}
-        Binding.bg_QPaintDevice_CAST_LcdNumber_(self).try {|ptr| LcdNumber.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QLCDNumber_(self).try {|ptr| LcdNumber.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ListView %}
-        Binding.bg_QPaintDevice_CAST_ListView_(self).try {|ptr| ListView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QListView_(self).try {|ptr| ListView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ListWidget %}
-        Binding.bg_QPaintDevice_CAST_ListWidget_(self).try {|ptr| ListWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QListWidget_(self).try {|ptr| ListWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MainWindow %}
-        Binding.bg_QPaintDevice_CAST_MainWindow_(self).try {|ptr| MainWindow.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QMainWindow_(self).try {|ptr| MainWindow.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MdiArea %}
-        Binding.bg_QPaintDevice_CAST_MdiArea_(self).try {|ptr| MdiArea.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QMdiArea_(self).try {|ptr| MdiArea.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MdiSubWindow %}
-        Binding.bg_QPaintDevice_CAST_MdiSubWindow_(self).try {|ptr| MdiSubWindow.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QMdiSubWindow_(self).try {|ptr| MdiSubWindow.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Menu %}
-        Binding.bg_QPaintDevice_CAST_Menu_(self).try {|ptr| Menu.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QMenu_(self).try {|ptr| Menu.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MenuBar %}
-        Binding.bg_QPaintDevice_CAST_MenuBar_(self).try {|ptr| MenuBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QMenuBar_(self).try {|ptr| MenuBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == MessageBox %}
-        Binding.bg_QPaintDevice_CAST_MessageBox_(self).try {|ptr| MessageBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QMessageBox_(self).try {|ptr| MessageBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TextEdit %}
-        Binding.bg_QPaintDevice_CAST_TextEdit_(self).try {|ptr| TextEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QTextEdit_(self).try {|ptr| TextEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PlainTextEdit %}
-        Binding.bg_QPaintDevice_CAST_PlainTextEdit_(self).try {|ptr| PlainTextEdit.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QPlainTextEdit_(self).try {|ptr| PlainTextEdit.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ProgressBar %}
-        Binding.bg_QPaintDevice_CAST_ProgressBar_(self).try {|ptr| ProgressBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QProgressBar_(self).try {|ptr| ProgressBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ProgressDialog %}
-        Binding.bg_QPaintDevice_CAST_ProgressDialog_(self).try {|ptr| ProgressDialog.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QProgressDialog_(self).try {|ptr| ProgressDialog.bg_discover(ptr) unless ptr.null?}
       {% elsif T == RadioButton %}
-        Binding.bg_QPaintDevice_CAST_RadioButton_(self).try {|ptr| RadioButton.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QRadioButton_(self).try {|ptr| RadioButton.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ScrollBar %}
-        Binding.bg_QPaintDevice_CAST_ScrollBar_(self).try {|ptr| ScrollBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QScrollBar_(self).try {|ptr| ScrollBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SizeGrip %}
-        Binding.bg_QPaintDevice_CAST_SizeGrip_(self).try {|ptr| SizeGrip.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QSizeGrip_(self).try {|ptr| SizeGrip.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SpinBox %}
-        Binding.bg_QPaintDevice_CAST_SpinBox_(self).try {|ptr| SpinBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QSpinBox_(self).try {|ptr| SpinBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == DoubleSpinBox %}
-        Binding.bg_QPaintDevice_CAST_DoubleSpinBox_(self).try {|ptr| DoubleSpinBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QDoubleSpinBox_(self).try {|ptr| DoubleSpinBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SplashScreen %}
-        Binding.bg_QPaintDevice_CAST_SplashScreen_(self).try {|ptr| SplashScreen.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QSplashScreen_(self).try {|ptr| SplashScreen.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Splitter %}
-        Binding.bg_QPaintDevice_CAST_Splitter_(self).try {|ptr| Splitter.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QSplitter_(self).try {|ptr| Splitter.bg_discover(ptr) unless ptr.null?}
       {% elsif T == SplitterHandle %}
-        Binding.bg_QPaintDevice_CAST_SplitterHandle_(self).try {|ptr| SplitterHandle.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QSplitterHandle_(self).try {|ptr| SplitterHandle.bg_discover(ptr) unless ptr.null?}
       {% elsif T == StackedWidget %}
-        Binding.bg_QPaintDevice_CAST_StackedWidget_(self).try {|ptr| StackedWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QStackedWidget_(self).try {|ptr| StackedWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == StatusBar %}
-        Binding.bg_QPaintDevice_CAST_StatusBar_(self).try {|ptr| StatusBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QStatusBar_(self).try {|ptr| StatusBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TableView %}
-        Binding.bg_QPaintDevice_CAST_TableView_(self).try {|ptr| TableView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QTableView_(self).try {|ptr| TableView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TableWidget %}
-        Binding.bg_QPaintDevice_CAST_TableWidget_(self).try {|ptr| TableWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QTableWidget_(self).try {|ptr| TableWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TextBrowser %}
-        Binding.bg_QPaintDevice_CAST_TextBrowser_(self).try {|ptr| TextBrowser.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QTextBrowser_(self).try {|ptr| TextBrowser.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ToolBar %}
-        Binding.bg_QPaintDevice_CAST_ToolBar_(self).try {|ptr| ToolBar.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QToolBar_(self).try {|ptr| ToolBar.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ToolBox %}
-        Binding.bg_QPaintDevice_CAST_ToolBox_(self).try {|ptr| ToolBox.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QToolBox_(self).try {|ptr| ToolBox.bg_discover(ptr) unless ptr.null?}
       {% elsif T == ToolButton %}
-        Binding.bg_QPaintDevice_CAST_ToolButton_(self).try {|ptr| ToolButton.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QToolButton_(self).try {|ptr| ToolButton.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TreeView %}
-        Binding.bg_QPaintDevice_CAST_TreeView_(self).try {|ptr| TreeView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QTreeView_(self).try {|ptr| TreeView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == TreeWidget %}
-        Binding.bg_QPaintDevice_CAST_TreeWidget_(self).try {|ptr| TreeWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QTreeWidget_(self).try {|ptr| TreeWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == UndoView %}
-        Binding.bg_QPaintDevice_CAST_UndoView_(self).try {|ptr| UndoView.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QUndoView_(self).try {|ptr| UndoView.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Wizard %}
-        Binding.bg_QPaintDevice_CAST_Wizard_(self).try {|ptr| Wizard.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QWizard_(self).try {|ptr| Wizard.bg_discover(ptr) unless ptr.null?}
       {% elsif T == WizardPage %}
-        Binding.bg_QPaintDevice_CAST_WizardPage_(self).try {|ptr| WizardPage.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QPaintDevice_CAST_QWizardPage_(self).try {|ptr| WizardPage.bg_discover(ptr) unless ptr.null?}
       {% else %}
         {% raise "Can't cast #{@type} to #{T}" %}
       {% end %}
@@ -88205,13 +88148,7 @@ module Qt
     BindgenHelper.set_crystal_object(result, self)
     end
     
-    def initialize(file_name : String)
-      result = Binding.bg_QImage__CONSTRUCT_const_QString_R(Qt::Converter::QString.wrap(file_name))
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    end
-    
-    def initialize(file_name : String, format : UInt8*)
+    def initialize(file_name : String, format : UInt8*? = nil)
       result = Binding.bg_QImage__CONSTRUCT_const_QString_R_const_char_X(Qt::Converter::QString.wrap(file_name), format)
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
@@ -88535,59 +88472,31 @@ module Qt
       Binding.bg_QImage_load_QIODevice_X_const_char_X(self, (device.try(&.to_unsafe) || Pointer(Binding::QIODevice).null), format)
     end
     
-    def load(file_name : String) : Bool
-      Binding.bg_QImage_load_const_QString_R(self, Qt::Converter::QString.wrap(file_name))
-    end
-    
-    def load(file_name : String, format : UInt8*) : Bool
+    def load(file_name : String, format : UInt8*? = nil) : Bool
       Binding.bg_QImage_load_const_QString_R_const_char_X(self, Qt::Converter::QString.wrap(file_name), format)
     end
     
-    def load_from_data(buf : UInt8*, len : Int32) : Bool
-      Binding.bg_QImage_loadFromData_const_uchar_X_int(self, buf, len)
-    end
-    
-    def load_from_data(buf : UInt8*, len : Int32, format : UInt8*) : Bool
+    def load_from_data(buf : UInt8*, len : Int32, format : UInt8*? = nil) : Bool
       Binding.bg_QImage_loadFromData_const_uchar_X_int_const_char_X(self, buf, len, format)
     end
     
-    def load_from_data(data : Bytes) : Bool
-      Binding.bg_QImage_loadFromData_const_QByteArray_R(self, Qt::Converter::QByteArray.wrap(data))
-    end
-    
-    def load_from_data(data : Bytes, aformat : UInt8*) : Bool
+    def load_from_data(data : Bytes, aformat : UInt8*? = nil) : Bool
       Binding.bg_QImage_loadFromData_const_QByteArray_R_const_char_X(self, Qt::Converter::QByteArray.wrap(data), aformat)
     end
     
-    def save(file_name : String) : Bool
-      Binding.bg_QImage_save_const_QString_R(self, Qt::Converter::QString.wrap(file_name))
-    end
-    
-    def save(file_name : String, format : UInt8*, quality : Int32 = -1) : Bool
+    def save(file_name : String, format : UInt8*? = nil, quality : Int32 = -1) : Bool
       Binding.bg_QImage_save_const_QString_R_const_char_X_int(self, Qt::Converter::QString.wrap(file_name), format, quality)
     end
     
-    def save(device : IODevice) : Bool
-      Binding.bg_QImage_save_QIODevice_X(self, (device.try(&.to_unsafe) || Pointer(Binding::QIODevice).null))
-    end
-    
-    def save(device : IODevice, format : UInt8*, quality : Int32 = -1) : Bool
+    def save(device : IODevice, format : UInt8*? = nil, quality : Int32 = -1) : Bool
       Binding.bg_QImage_save_QIODevice_X_const_char_X_int(self, (device.try(&.to_unsafe) || Pointer(Binding::QIODevice).null), format, quality)
     end
     
-    def self.from_data(data : UInt8*, size : Int32) : Image
-      Image.new(unwrap: Binding.bg_QImage_fromData_STATIC_const_uchar_X_int(data, size))
-    end
-    
-    def self.from_data(data : UInt8*, size : Int32, format : UInt8*) : Image
+    def self.from_data(data : UInt8*, size : Int32, format : UInt8*? = nil) : Image
       Image.new(unwrap: Binding.bg_QImage_fromData_STATIC_const_uchar_X_int_const_char_X(data, size, format))
     end
     
-    def self.from_data(data : Bytes) : Image
-      Image.new(unwrap: Binding.bg_QImage_fromData_STATIC_const_QByteArray_R(Qt::Converter::QByteArray.wrap(data)))
-    end
-    
-    def self.from_data(data : Bytes, format : UInt8*) : Image
+    def self.from_data(data : Bytes, format : UInt8*? = nil) : Image
       Image.new(unwrap: Binding.bg_QImage_fromData_STATIC_const_QByteArray_R_const_char_X(Qt::Converter::QByteArray.wrap(data), format))
     end
     
@@ -88782,19 +88691,13 @@ module Qt
     BindgenHelper.set_crystal_object(result, self)
     end
     
-    def initialize(file_name : String)
-      result = Binding.bg_QPixmap__CONSTRUCT_const_QString_R(Qt::Converter::QString.wrap(file_name))
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    end
-    
-    def initialize(file_name : String, format : UInt8*)
+    def initialize(file_name : String, format : UInt8*? = nil)
       result = Binding.bg_QPixmap__CONSTRUCT_const_QString_R_const_char_X(Qt::Converter::QString.wrap(file_name), format)
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
     end
     
-    def initialize(file_name : String, format : UInt8*, flags : ImageConversionFlags)
+    def initialize(file_name : String, format : UInt8*?, flags : ImageConversionFlags)
       result = Binding.bg_QPixmap__CONSTRUCT_const_QString_R_const_char_X_Qt__ImageConversionFlags(Qt::Converter::QString.wrap(file_name), format, flags)
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
@@ -88940,55 +88843,35 @@ module Qt
       Pixmap.new(unwrap: Binding.bg_QPixmap_fromImageReader_STATIC_QImageReader_X_Qt__ImageConversionFlags((image_reader.try(&.to_unsafe) || Pointer(Binding::QImageReader).null), flags))
     end
     
-    def load(file_name : String) : Bool
-      Binding.bg_QPixmap_load_const_QString_R(self, Qt::Converter::QString.wrap(file_name))
-    end
-    
-    def load(file_name : String, format : UInt8*) : Bool
+    def load(file_name : String, format : UInt8*? = nil) : Bool
       Binding.bg_QPixmap_load_const_QString_R_const_char_X(self, Qt::Converter::QString.wrap(file_name), format)
     end
     
-    def load(file_name : String, format : UInt8*, flags : ImageConversionFlags) : Bool
+    def load(file_name : String, format : UInt8*?, flags : ImageConversionFlags) : Bool
       Binding.bg_QPixmap_load_const_QString_R_const_char_X_Qt__ImageConversionFlags(self, Qt::Converter::QString.wrap(file_name), format, flags)
     end
     
-    def load_from_data(buf : UInt8*, len : UInt32) : Bool
-      Binding.bg_QPixmap_loadFromData_const_uchar_X_uint(self, buf, len)
-    end
-    
-    def load_from_data(buf : UInt8*, len : UInt32, format : UInt8*) : Bool
+    def load_from_data(buf : UInt8*, len : UInt32, format : UInt8*? = nil) : Bool
       Binding.bg_QPixmap_loadFromData_const_uchar_X_uint_const_char_X(self, buf, len, format)
     end
     
-    def load_from_data(buf : UInt8*, len : UInt32, format : UInt8*, flags : ImageConversionFlags) : Bool
+    def load_from_data(buf : UInt8*, len : UInt32, format : UInt8*?, flags : ImageConversionFlags) : Bool
       Binding.bg_QPixmap_loadFromData_const_uchar_X_uint_const_char_X_Qt__ImageConversionFlags(self, buf, len, format, flags)
     end
     
-    def load_from_data(data : Bytes) : Bool
-      Binding.bg_QPixmap_loadFromData_const_QByteArray_R(self, Qt::Converter::QByteArray.wrap(data))
-    end
-    
-    def load_from_data(data : Bytes, format : UInt8*) : Bool
+    def load_from_data(data : Bytes, format : UInt8*? = nil) : Bool
       Binding.bg_QPixmap_loadFromData_const_QByteArray_R_const_char_X(self, Qt::Converter::QByteArray.wrap(data), format)
     end
     
-    def load_from_data(data : Bytes, format : UInt8*, flags : ImageConversionFlags) : Bool
+    def load_from_data(data : Bytes, format : UInt8*?, flags : ImageConversionFlags) : Bool
       Binding.bg_QPixmap_loadFromData_const_QByteArray_R_const_char_X_Qt__ImageConversionFlags(self, Qt::Converter::QByteArray.wrap(data), format, flags)
     end
     
-    def save(file_name : String) : Bool
-      Binding.bg_QPixmap_save_const_QString_R(self, Qt::Converter::QString.wrap(file_name))
-    end
-    
-    def save(file_name : String, format : UInt8*, quality : Int32 = -1) : Bool
+    def save(file_name : String, format : UInt8*? = nil, quality : Int32 = -1) : Bool
       Binding.bg_QPixmap_save_const_QString_R_const_char_X_int(self, Qt::Converter::QString.wrap(file_name), format, quality)
     end
     
-    def save(device : IODevice) : Bool
-      Binding.bg_QPixmap_save_QIODevice_X(self, (device.try(&.to_unsafe) || Pointer(Binding::QIODevice).null))
-    end
-    
-    def save(device : IODevice, format : UInt8*, quality : Int32 = -1) : Bool
+    def save(device : IODevice, format : UInt8*? = nil, quality : Int32 = -1) : Bool
       Binding.bg_QPixmap_save_QIODevice_X_const_char_X_int(self, (device.try(&.to_unsafe) || Pointer(Binding::QIODevice).null), format, quality)
     end
     
@@ -89833,11 +89716,11 @@ module Qt
     end
     
     def dash_pattern() : Enumerable(Float64)
-      Container_QVector_qreal_.new(unwrap: Binding.bg_QPen_dashPattern_(self))
+      Container_QVector_double_.new(unwrap: Binding.bg_QPen_dashPattern_(self))
     end
     
     def dash_pattern=(pattern : Enumerable(Float64)) : Void
-      Binding.bg_QPen_setDashPattern_const_QVector_qreal__R(self, BindgenHelper.wrap_container(Container_QVector_qreal_, pattern).to_unsafe)
+      Binding.bg_QPen_setDashPattern_const_QVector_qreal__R(self, BindgenHelper.wrap_container(Container_QVector_double_, pattern).to_unsafe)
     end
     
     def dash_offset() : Float64
@@ -90016,11 +89899,11 @@ module Qt
     end
     
     def tab_array=(tab_stops : Enumerable(Float64)) : Void
-      Binding.bg_QTextOption_setTabArray_const_QList_qreal__R(self, BindgenHelper.wrap_container(Container_QList_qreal_, tab_stops).to_unsafe)
+      Binding.bg_QTextOption_setTabArray_const_QList_qreal__R(self, BindgenHelper.wrap_container(Container_QList_double_, tab_stops).to_unsafe)
     end
     
     def tab_array() : Enumerable(Float64)
-      Container_QList_qreal_.new(unwrap: Binding.bg_QTextOption_tabArray_(self))
+      Container_QList_double_.new(unwrap: Binding.bg_QTextOption_tabArray_(self))
     end
     
     def tabs=(tab_stops : Enumerable(TextOptionTab)) : Void
@@ -90766,6 +90649,10 @@ module Qt
     
     def font_stretch() : Int32
       Binding.bg_QTextCharFormat_fontStretch_(self)
+    end
+    
+    def font_style_hint=(hint : Font::StyleHint) : Void
+      Binding.bg_QTextCharFormat_setFontStyleHint_QFont__StyleHint(self, hint)
     end
     
     def set_font_style_hint(hint : Font::StyleHint, strategy : Font::StyleStrategy = Font::StyleStrategy::PreferDefault) : Void
@@ -92223,6 +92110,10 @@ module Qt
       Binding.bg_QGlyphRun_isRightToLeft_(self)
     end
     
+    def flag=(flag : GlyphRun::GlyphRunFlag) : Void
+      Binding.bg_QGlyphRun_setFlag_QGlyphRun__GlyphRunFlag(self, flag)
+    end
+    
     def set_flag(flag : GlyphRun::GlyphRunFlag, enabled : Bool = true) : Void
       Binding.bg_QGlyphRun_setFlag_QGlyphRun__GlyphRunFlag_bool(self, flag, enabled)
     end
@@ -92331,6 +92222,10 @@ module Qt
     
     def null?() : Bool
       Binding.bg_QTextCursor_isNull_(self)
+    end
+    
+    def position=(pos : Int32) : Void
+      Binding.bg_QTextCursor_setPosition_int(self, pos)
     end
     
     def set_position(pos : Int32, mode : TextCursor::MoveMode = TextCursor::MoveMode::MoveAnchor) : Void
@@ -93218,11 +93113,7 @@ module Qt
       Binding.bg_QTextDocument_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTextDocument_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTextDocument_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -94299,11 +94190,7 @@ module Qt
       Binding.bg_QAbstractTextDocumentLayout_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractTextDocumentLayout_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractTextDocumentLayout_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -95023,6 +94910,10 @@ module Qt
       Binding.bg_QSurfaceFormat_setOptions_QSurfaceFormat__FormatOptions(self, options)
     end
     
+    def option=(option : SurfaceFormat::FormatOption) : Void
+      Binding.bg_QSurfaceFormat_setOption_QSurfaceFormat__FormatOption(self, option)
+    end
+    
     def set_option(option : SurfaceFormat::FormatOption, on : Bool = true) : Void
       Binding.bg_QSurfaceFormat_setOption_QSurfaceFormat__FormatOption_bool(self, option, on)
     end
@@ -95226,13 +95117,13 @@ module Qt
       {% if T == Surface %}
         self
       {% elsif T == Window %}
-        Binding.bg_QSurface_CAST_Window_(self).try {|ptr| Window.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QSurface_CAST_QWindow_(self).try {|ptr| Window.bg_discover(ptr) unless ptr.null?}
       {% elsif T == OffscreenSurface %}
-        Binding.bg_QSurface_CAST_OffscreenSurface_(self).try {|ptr| OffscreenSurface.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QSurface_CAST_QOffscreenSurface_(self).try {|ptr| OffscreenSurface.bg_discover(ptr) unless ptr.null?}
       {% elsif T == PaintDeviceWindow %}
-        Binding.bg_QSurface_CAST_PaintDeviceWindow_(self).try {|ptr| PaintDeviceWindow.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QSurface_CAST_QPaintDeviceWindow_(self).try {|ptr| PaintDeviceWindow.bg_discover(ptr) unless ptr.null?}
       {% elsif T == RasterWindow %}
-        Binding.bg_QSurface_CAST_RasterWindow_(self).try {|ptr| RasterWindow.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QSurface_CAST_QRasterWindow_(self).try {|ptr| RasterWindow.bg_discover(ptr) unless ptr.null?}
       {% else %}
         {% raise "Can't cast #{@type} to #{T}" %}
       {% end %}
@@ -95600,11 +95491,7 @@ module Qt
       Binding.bg_QWindow_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QWindow_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QWindow_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -95886,6 +95773,10 @@ module Qt
     
     def flags() : WindowFlags
       Binding.bg_QWindow_flags_(self)
+    end
+    
+    def flag=(unnamed_arg_0 : WindowType) : Void
+      Binding.bg_QWindow_setFlag_Qt__WindowType(self, unnamed_arg_0)
     end
     
     def set_flag(unnamed_arg_0 : WindowType, on : Bool = true) : Void
@@ -96678,7 +96569,7 @@ module Qt
       IncludeTransients = 1
     end
     def as_surface() : Surface
-      Surface.bg_discover(Binding.bg_QWindow_AS_Surface_(self))
+      Surface.bg_discover(Binding.bg_QWindow_AS_QSurface_(self))
     end
     
     def to?(_type_ : T.class) forall T
@@ -97281,49 +97172,7 @@ module Qt
     {% end %}
     end
     
-    def initialize(file_name : String)
-      result = Binding.bg_QBitmap__CONSTRUCT_const_QString_R(Qt::Converter::QString.wrap(file_name))
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    {% begin %}
-    {%
-      methods = [] of Def
-      ([@type] + @type.ancestors).select(&.<(Bitmap)).map{|x| methods = methods + x.methods}
-      forwarded = [] of String
-      [
-        {"bg_QPixmap_devType_", "dev_type", [] of String},
-        {"bg_QPixmap_paintEngine_", "paint_engine", [] of String},
-        {"bg_QPixmap_metric_QPaintDevice__PaintDeviceMetric", "metric", ["PaintDevice::PaintDeviceMetric"] of String},
-        {"bg_QPaintDevice_initPainter_QPainter_X", "init_painter", ["Painter"] of String},
-        {"bg_QPaintDevice_sharedPainter_", "shared_painter", [] of String},
-      ].each do |sig|
-        methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
-          args = m.splat_index ? m.args[0...m.splat_index] : m.args
-          ok = sig[2].size >= args.select { |a| a.default_value.is_a?(Nop) }.size && (m.splat_index || sig[2].size <= args.size)
-          sig[2].each_with_index do |name, i|
-            r = ok ? (i < args.size ? args[i] : m.args[m.splat_index]).restriction : nil
-            if r.is_a?(Path) || r.is_a?(Generic) || r.is_a?(Union)
-              r = r.resolve?
-              t = parse_type(name).resolve?
-              ok = false if r && t && !(t <= r) && !(r <= t)
-            end
-          end
-          forwarded << sig[0] if ok && !forwarded.includes?(sig[0])
-        end
-      end
-    %}
-    jump_table = Binding::BgJumptable_QBitmap.new(
-      bg_QPixmap_devType_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QPixmap_devType_") %} Proc(Void*, Int32).new{|_crystal_| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).dev_type() } } {% else %} nil {% end %}),
-      bg_QPixmap_paintEngine_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QPixmap_paintEngine_") %} Proc(Void*, Binding::QPaintEngine*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QPaintEngine).null) { _crystal_.as(typeof(self)).paint_engine() } } {% else %} nil {% end %}),
-      bg_QPixmap_metric_QPaintDevice__PaintDeviceMetric: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QPixmap_metric_QPaintDevice__PaintDeviceMetric") %} Proc(Void*, ::Qt::PaintDevice::PaintDeviceMetric, Int32).new{|_crystal_, metric| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).metric(metric) } } {% else %} nil {% end %}),
-      bg_QPaintDevice_initPainter_QPainter_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QPaintDevice_initPainter_QPainter_X") %} Proc(Void*, Binding::QPainter*, Void).new{|_crystal_, painter| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).init_painter(Painter.bg_discover(painter)) } } {% else %} nil {% end %}),
-      bg_QPaintDevice_sharedPainter_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QPaintDevice_sharedPainter_") %} Proc(Void*, Binding::QPainter*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QPainter).null) { (_crystal_.as(typeof(self)).shared_painter().try(&.to_unsafe) || Pointer(Binding::QPainter).null) } } {% else %} nil {% end %}),
-    )
-    Binding.bg_BgInherit_QBitmap_JUMPTABLE_BgJumptable_QBitmap_R(result, pointerof(jump_table))
-    {% end %}
-    end
-    
-    def initialize(file_name : String, format : UInt8*)
+    def initialize(file_name : String, format : UInt8*? = nil)
       result = Binding.bg_QBitmap__CONSTRUCT_const_QString_R_const_char_X(Qt::Converter::QString.wrap(file_name), format)
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
@@ -97567,11 +97416,7 @@ module Qt
       Binding.bg_QClipboard_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QClipboard_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QClipboard_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -97608,12 +97453,21 @@ module Qt
     {Qt::Converter::QString.unwrap(Binding.bg_QClipboard_text_QString_R_QClipboard__Mode(self, pointerof(subtype_), mode)), Qt::Converter::QString.unwrap(subtype_)}
     end
     
+    def text=(unnamed_arg_0 : String) : Void
+      Binding.bg_QClipboard_setText_const_QString_R(self, Qt::Converter::QString.wrap(unnamed_arg_0))
+    end
+    
     def set_text(unnamed_arg_0 : String, mode : Clipboard::Mode = Clipboard::Mode::Clipboard) : Void
       Binding.bg_QClipboard_setText_const_QString_R_QClipboard__Mode(self, Qt::Converter::QString.wrap(unnamed_arg_0), mode)
     end
     
     def mime_data(mode : Clipboard::Mode = Clipboard::Mode::Clipboard) : MimeData?
       Binding.bg_QClipboard_mimeData_QClipboard__Mode(self, mode).try {|ptr| MimeData.bg_discover(ptr) unless ptr.null?}
+    end
+    
+    def mime_data=(data : MimeData) : Void
+      BindgenHelper.keep_alive(data)
+    Binding.bg_QClipboard_setMimeData_QMimeData_X(self, (data.try(&.to_unsafe) || Pointer(Binding::QMimeData).null))
     end
     
     def set_mime_data(data : MimeData, mode : Clipboard::Mode = Clipboard::Mode::Clipboard) : Void
@@ -97629,8 +97483,16 @@ module Qt
       Pixmap.new(unwrap: Binding.bg_QClipboard_pixmap_QClipboard__Mode(self, mode))
     end
     
+    def image=(unnamed_arg_0 : Image) : Void
+      Binding.bg_QClipboard_setImage_const_QImage_R(self, unnamed_arg_0)
+    end
+    
     def set_image(unnamed_arg_0 : Image, mode : Clipboard::Mode = Clipboard::Mode::Clipboard) : Void
       Binding.bg_QClipboard_setImage_const_QImage_R_QClipboard__Mode(self, unnamed_arg_0, mode)
+    end
+    
+    def pixmap=(unnamed_arg_0 : Pixmap) : Void
+      Binding.bg_QClipboard_setPixmap_const_QPixmap_R(self, unnamed_arg_0)
     end
     
     def set_pixmap(unnamed_arg_0 : Pixmap, mode : Clipboard::Mode = Clipboard::Mode::Clipboard) : Void
@@ -97851,6 +97713,10 @@ module Qt
       Binding.bg_QColorSpace_gamma_(self)
     end
     
+    def transfer_function=(transfer_function : ColorSpace::TransferFunction) : Void
+      Binding.bg_QColorSpace_setTransferFunction_QColorSpace__TransferFunction(self, transfer_function)
+    end
+    
     def set_transfer_function(transfer_function : ColorSpace::TransferFunction, gamma : Float32 = 0.0f32) : Void
       Binding.bg_QColorSpace_setTransferFunction_QColorSpace__TransferFunction_float(self, transfer_function, gamma)
     end
@@ -97999,11 +97865,7 @@ module Qt
       Binding.bg_QDrag_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QDrag_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QDrag_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -98748,11 +98610,7 @@ module Qt
       Binding.bg_QInputMethod_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QInputMethod_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QInputMethod_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -98989,11 +98847,7 @@ module Qt
       Binding.bg_QGuiApplication_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGuiApplication_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGuiApplication_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -99977,11 +99831,7 @@ module Qt
     
     @unwrap : Binding::QImageReader*
     
-    def self.tr(source_text : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QImageReader_tr_STATIC_const_char_X(source_text))
-    end
-    
-    def self.tr(source_text : UInt8*, disambiguation : UInt8*, n : Int32 = -1) : String
+    def self.tr(source_text : UInt8*, disambiguation : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QImageReader_tr_STATIC_const_char_X_const_char_X_int(source_text, disambiguation, n))
     end
     
@@ -100236,11 +100086,7 @@ module Qt
     
     @unwrap : Binding::QImageWriter*
     
-    def self.tr(source_text : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QImageWriter_tr_STATIC_const_char_X(source_text))
-    end
-    
-    def self.tr(source_text : UInt8*, disambiguation : UInt8*, n : Int32 = -1) : String
+    def self.tr(source_text : UInt8*, disambiguation : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QImageWriter_tr_STATIC_const_char_X_const_char_X_int(source_text, disambiguation, n))
     end
     
@@ -101443,11 +101289,7 @@ module Qt
       Binding.bg_QMovie_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QMovie_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QMovie_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -102054,11 +101896,7 @@ module Qt
       Binding.bg_QOffscreenSurface_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QOffscreenSurface_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QOffscreenSurface_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -102254,7 +102092,7 @@ module Qt
     end
     
     def as_surface() : Surface
-      Surface.bg_discover(Binding.bg_QOffscreenSurface_AS_Surface_(self))
+      Surface.bg_discover(Binding.bg_QOffscreenSurface_AS_QSurface_(self))
     end
     
     def to?(_type_ : T.class) forall T
@@ -102441,11 +102279,7 @@ module Qt
       Binding.bg_QPaintDeviceWindow_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QPaintDeviceWindow_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QPaintDeviceWindow_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -102630,7 +102464,7 @@ module Qt
     end
     
     def as_paint_device() : PaintDevice
-      PaintDevice.bg_discover(Binding.bg_QPaintDeviceWindow_AS_PaintDevice_(self))
+      PaintDevice.bg_discover(Binding.bg_QPaintDeviceWindow_AS_QPaintDevice_(self))
     end
     
     def to?(_type_ : T.class) forall T
@@ -104066,8 +103900,16 @@ module Qt
       PainterPath.new(unwrap: Binding.bg_QPainter_clipPath_(self))
     end
     
+    def clip_rect=(unnamed_arg_0 : RectF) : Void
+      Binding.bg_QPainter_setClipRect_const_QRectF_R(self, unnamed_arg_0)
+    end
+    
     def set_clip_rect(unnamed_arg_0 : RectF, op : ClipOperation = ClipOperation::ReplaceClip) : Void
       Binding.bg_QPainter_setClipRect_const_QRectF_R_Qt__ClipOperation(self, unnamed_arg_0, op)
+    end
+    
+    def clip_rect=(unnamed_arg_0 : Rect) : Void
+      Binding.bg_QPainter_setClipRect_const_QRect_R(self, unnamed_arg_0)
     end
     
     def set_clip_rect(unnamed_arg_0 : Rect, op : ClipOperation = ClipOperation::ReplaceClip) : Void
@@ -104078,8 +103920,16 @@ module Qt
       Binding.bg_QPainter_setClipRect_int_int_int_int_Qt__ClipOperation(self, x, y, w, h, op)
     end
     
+    def clip_region=(unnamed_arg_0 : Region) : Void
+      Binding.bg_QPainter_setClipRegion_const_QRegion_R(self, unnamed_arg_0)
+    end
+    
     def set_clip_region(unnamed_arg_0 : Region, op : ClipOperation = ClipOperation::ReplaceClip) : Void
       Binding.bg_QPainter_setClipRegion_const_QRegion_R_Qt__ClipOperation(self, unnamed_arg_0, op)
+    end
+    
+    def clip_path=(path : PainterPath) : Void
+      Binding.bg_QPainter_setClipPath_const_QPainterPath_R(self, path)
     end
     
     def set_clip_path(path : PainterPath, op : ClipOperation = ClipOperation::ReplaceClip) : Void
@@ -104106,6 +103956,10 @@ module Qt
       Binding.bg_QPainter_restore_(self)
     end
     
+    def transform=(transform : Transform) : Void
+      Binding.bg_QPainter_setTransform_const_QTransform_R(self, transform)
+    end
+    
     def set_transform(transform : Transform, combine : Bool = false) : Void
       Binding.bg_QPainter_setTransform_const_QTransform_R_bool(self, transform, combine)
     end
@@ -104120,6 +103974,10 @@ module Qt
     
     def reset_transform() : Void
       Binding.bg_QPainter_resetTransform_(self)
+    end
+    
+    def world_transform=(matrix : Transform) : Void
+      Binding.bg_QPainter_setWorldTransform_const_QTransform_R(self, matrix)
     end
     
     def set_world_transform(matrix : Transform, combine : Bool = false) : Void
@@ -104682,8 +104540,16 @@ module Qt
       Binding.bg_QPainter_eraseRect_const_QRect_R(self, unnamed_arg_0)
     end
     
+    def render_hint=(hint : Painter::RenderHint) : Void
+      Binding.bg_QPainter_setRenderHint_QPainter__RenderHint(self, hint)
+    end
+    
     def set_render_hint(hint : Painter::RenderHint, on : Bool = true) : Void
       Binding.bg_QPainter_setRenderHint_QPainter__RenderHint_bool(self, hint, on)
+    end
+    
+    def render_hints=(hints : Painter::RenderHints) : Void
+      Binding.bg_QPainter_setRenderHints_QPainter__RenderHints(self, hints)
     end
     
     def set_render_hints(hints : Painter::RenderHints, on : Bool = true) : Void
@@ -105414,11 +105280,11 @@ module Qt
     end
     
     def dash_pattern=(dash_pattern : Enumerable(Float64)) : Void
-      Binding.bg_QPainterPathStroker_setDashPattern_const_QVector_qreal__R(self, BindgenHelper.wrap_container(Container_QVector_qreal_, dash_pattern).to_unsafe)
+      Binding.bg_QPainterPathStroker_setDashPattern_const_QVector_qreal__R(self, BindgenHelper.wrap_container(Container_QVector_double_, dash_pattern).to_unsafe)
     end
     
     def dash_pattern() : Enumerable(Float64)
-      Container_QVector_qreal_.new(unwrap: Binding.bg_QPainterPathStroker_dashPattern_(self))
+      Container_QVector_double_.new(unwrap: Binding.bg_QPainterPathStroker_dashPattern_(self))
     end
     
     def dash_offset=(offset : Float64) : Void
@@ -105464,11 +105330,7 @@ module Qt
       Binding.bg_QPdfWriter_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QPdfWriter_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QPdfWriter_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -105683,7 +105545,7 @@ module Qt
     end
     
     def as_paged_paint_device() : PagedPaintDevice
-      PagedPaintDevice.bg_discover(Binding.bg_QPdfWriter_AS_PagedPaintDevice_(self))
+      PagedPaintDevice.bg_discover(Binding.bg_QPdfWriter_AS_QPagedPaintDevice_(self))
     end
     
     def to?(_type_ : T.class) forall T
@@ -105917,6 +105779,58 @@ module Qt
     Binding.bg_QPdfWriter_sharedPainter_(self).try {|ptr| Painter.bg_discover(ptr) unless ptr.null?}
     end
     
+    def painting_active() : Bool
+      Binding.bg_QPdfWriter_paintingActive_(self)
+    end
+    
+    def width() : Int32
+      Binding.bg_QPdfWriter_width_(self)
+    end
+    
+    def height() : Int32
+      Binding.bg_QPdfWriter_height_(self)
+    end
+    
+    def width_mm() : Int32
+      Binding.bg_QPdfWriter_widthMM_(self)
+    end
+    
+    def height_mm() : Int32
+      Binding.bg_QPdfWriter_heightMM_(self)
+    end
+    
+    def logical_dpi_x() : Int32
+      Binding.bg_QPdfWriter_logicalDpiX_(self)
+    end
+    
+    def logical_dpi_y() : Int32
+      Binding.bg_QPdfWriter_logicalDpiY_(self)
+    end
+    
+    def physical_dpi_x() : Int32
+      Binding.bg_QPdfWriter_physicalDpiX_(self)
+    end
+    
+    def physical_dpi_y() : Int32
+      Binding.bg_QPdfWriter_physicalDpiY_(self)
+    end
+    
+    def device_pixel_ratio() : Int32
+      Binding.bg_QPdfWriter_devicePixelRatio_(self)
+    end
+    
+    def device_pixel_ratio_f() : Float64
+      Binding.bg_QPdfWriter_devicePixelRatioF_(self)
+    end
+    
+    def color_count() : Int32
+      Binding.bg_QPdfWriter_colorCount_(self)
+    end
+    
+    def depth() : Int32
+      Binding.bg_QPdfWriter_depth_(self)
+    end
+    
   end
   @[BindgenWrapper("QPicture")]
   class Picture < PaintDevice
@@ -106050,35 +105964,19 @@ module Qt
       Binding.bg_QPicture_play_QPainter_X(self, (p.try(&.to_unsafe) || Pointer(Binding::QPainter).null))
     end
     
-    def load(dev : IODevice) : Bool
-      Binding.bg_QPicture_load_QIODevice_X(self, (dev.try(&.to_unsafe) || Pointer(Binding::QIODevice).null))
-    end
-    
-    def load(dev : IODevice, format : UInt8*) : Bool
+    def load(dev : IODevice, format : UInt8*? = nil) : Bool
       Binding.bg_QPicture_load_QIODevice_X_const_char_X(self, (dev.try(&.to_unsafe) || Pointer(Binding::QIODevice).null), format)
     end
     
-    def load(file_name : String) : Bool
-      Binding.bg_QPicture_load_const_QString_R(self, Qt::Converter::QString.wrap(file_name))
-    end
-    
-    def load(file_name : String, format : UInt8*) : Bool
+    def load(file_name : String, format : UInt8*? = nil) : Bool
       Binding.bg_QPicture_load_const_QString_R_const_char_X(self, Qt::Converter::QString.wrap(file_name), format)
     end
     
-    def save(dev : IODevice) : Bool
-      Binding.bg_QPicture_save_QIODevice_X(self, (dev.try(&.to_unsafe) || Pointer(Binding::QIODevice).null))
-    end
-    
-    def save(dev : IODevice, format : UInt8*) : Bool
+    def save(dev : IODevice, format : UInt8*? = nil) : Bool
       Binding.bg_QPicture_save_QIODevice_X_const_char_X(self, (dev.try(&.to_unsafe) || Pointer(Binding::QIODevice).null), format)
     end
     
-    def save(file_name : String) : Bool
-      Binding.bg_QPicture_save_const_QString_R(self, Qt::Converter::QString.wrap(file_name))
-    end
-    
-    def save(file_name : String, format : UInt8*) : Bool
+    def save(file_name : String, format : UInt8*? = nil) : Bool
       Binding.bg_QPicture_save_const_QString_R_const_char_X(self, Qt::Converter::QString.wrap(file_name), format)
     end
     
@@ -106392,11 +106290,7 @@ module Qt
       Binding.bg_QRasterWindow_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QRasterWindow_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QRasterWindow_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -106442,6 +106336,9 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QPaintDeviceWindow_devType_", "dev_type", [] of String},
+        {"bg_QPaintDeviceWindow_initPainter_QPainter_X", "init_painter", ["Painter"] of String},
+        {"bg_QPaintDeviceWindow_sharedPainter_", "shared_painter", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -106492,6 +106389,9 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QPaintDeviceWindow_devType_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QPaintDeviceWindow_devType_") %} Proc(Void*, Int32).new{|_crystal_| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).dev_type() } } {% else %} nil {% end %}),
+      bg_QPaintDeviceWindow_initPainter_QPainter_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QPaintDeviceWindow_initPainter_QPainter_X") %} Proc(Void*, Binding::QPainter*, Void).new{|_crystal_, painter| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).init_painter(Painter.bg_discover(painter)) } } {% else %} nil {% end %}),
+      bg_QPaintDeviceWindow_sharedPainter_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QPaintDeviceWindow_sharedPainter_") %} Proc(Void*, Binding::QPainter*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QPainter).null) { (_crystal_.as(typeof(self)).shared_painter().try(&.to_unsafe) || Pointer(Binding::QPainter).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QRasterWindow_JUMPTABLE_BgJumptable_QRasterWindow_R(result, pointerof(jump_table))
     {% end %}
@@ -106875,6 +106775,45 @@ module Qt
     Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
     end
     
+    # ***************************************************************************
+    # Inline functions
+    # ***************************************************************************
+    @[BindgenWrapper]
+    def dev_type() : Int32
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:dev_type)
+          return _superclass_.dev_type()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QPaintDeviceWindow_devType_(self)
+    end
+    
+    @[BindgenWrapper]
+    protected def init_painter(painter : Painter) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:init_painter)
+          return _superclass_.init_painter(painter)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QPaintDeviceWindow_initPainter_QPainter_X(self, (painter.try(&.to_unsafe) || Pointer(Binding::QPainter).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def shared_painter() : Painter?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:shared_painter)
+          return _superclass_.shared_painter()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QPaintDeviceWindow_sharedPainter_(self).try {|ptr| Painter.bg_discover(ptr) unless ptr.null?}
+    end
+    
     def to?(_type_ : T.class) forall T
       {% if T == RasterWindow %}
         self
@@ -107023,6 +106962,21 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      # ***************************************************************************
+      # Inline functions
+      # ***************************************************************************
+      def dev_type() : Int32
+        Binding.bg_QPaintDeviceWindow_devType_SUPER_(@myself)
+      end
+      
+      protected def init_painter(painter : Painter) : Void
+        Binding.bg_QPaintDeviceWindow_initPainter_SUPER_QPainter_X(@myself, (painter.try(&.to_unsafe) || Pointer(Binding::QPainter).null))
+      end
+      
+      protected def shared_painter() : Painter?
+        Binding.bg_QPaintDeviceWindow_sharedPainter_SUPER_(@myself).try {|ptr| Painter.bg_discover(ptr) unless ptr.null?}
+      end
+      
     end
     private def superclass
       Superclass.new(self)
@@ -107044,11 +106998,7 @@ module Qt
       Binding.bg_QScreen_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QScreen_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QScreen_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -107447,6 +107397,7 @@ module Qt
       forwarded = [] of String
       [
         {"bg_QStandardItem_data_int", "data", ["Int32"] of String},
+        {"bg_QStandardItem_setData_const_QVariant_R", "data=", ["Variant"] of String},
         {"bg_QStandardItem_setData_const_QVariant_R_int", "set_data", ["Variant", "Int32"] of String},
         {"bg_QStandardItem_clone_", "clone", [] of String},
         {"bg_QStandardItem_type_", "type", [] of String},
@@ -107471,6 +107422,7 @@ module Qt
     %}
     jump_table = Binding::BgJumptable_QStandardItem.new(
       bg_QStandardItem_data_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_data_int") %} Proc(Void*, Int32, Binding::CrystalVariant*).new{|_crystal_, role| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).data(role).to_unsafe)) } } {% else %} nil {% end %}),
+      bg_QStandardItem_setData_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Void).new{|_crystal_, value| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).data=(Qt::Variant.new(value.value)) } } {% else %} nil {% end %}),
       bg_QStandardItem_setData_const_QVariant_R_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R_int") %} Proc(Void*, Binding::CrystalVariant*, Int32, Void).new{|_crystal_, value, role| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_data(Qt::Variant.new(value.value), role) } } {% else %} nil {% end %}),
       bg_QStandardItem_clone_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_clone_") %} Proc(Void*, Binding::QStandardItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QStandardItem).null) { (_crystal_.as(typeof(self)).clone().try(&.to_unsafe) || Pointer(Binding::QStandardItem).null) } } {% else %} nil {% end %}),
       bg_QStandardItem_type_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_type_") %} Proc(Void*, Int32).new{|_crystal_| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).type() } } {% else %} nil {% end %}),
@@ -107493,6 +107445,7 @@ module Qt
       forwarded = [] of String
       [
         {"bg_QStandardItem_data_int", "data", ["Int32"] of String},
+        {"bg_QStandardItem_setData_const_QVariant_R", "data=", ["Variant"] of String},
         {"bg_QStandardItem_setData_const_QVariant_R_int", "set_data", ["Variant", "Int32"] of String},
         {"bg_QStandardItem_clone_", "clone", [] of String},
         {"bg_QStandardItem_type_", "type", [] of String},
@@ -107517,6 +107470,7 @@ module Qt
     %}
     jump_table = Binding::BgJumptable_QStandardItem.new(
       bg_QStandardItem_data_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_data_int") %} Proc(Void*, Int32, Binding::CrystalVariant*).new{|_crystal_, role| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).data(role).to_unsafe)) } } {% else %} nil {% end %}),
+      bg_QStandardItem_setData_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Void).new{|_crystal_, value| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).data=(Qt::Variant.new(value.value)) } } {% else %} nil {% end %}),
       bg_QStandardItem_setData_const_QVariant_R_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R_int") %} Proc(Void*, Binding::CrystalVariant*, Int32, Void).new{|_crystal_, value, role| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_data(Qt::Variant.new(value.value), role) } } {% else %} nil {% end %}),
       bg_QStandardItem_clone_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_clone_") %} Proc(Void*, Binding::QStandardItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QStandardItem).null) { (_crystal_.as(typeof(self)).clone().try(&.to_unsafe) || Pointer(Binding::QStandardItem).null) } } {% else %} nil {% end %}),
       bg_QStandardItem_type_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_type_") %} Proc(Void*, Int32).new{|_crystal_| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).type() } } {% else %} nil {% end %}),
@@ -107539,6 +107493,7 @@ module Qt
       forwarded = [] of String
       [
         {"bg_QStandardItem_data_int", "data", ["Int32"] of String},
+        {"bg_QStandardItem_setData_const_QVariant_R", "data=", ["Variant"] of String},
         {"bg_QStandardItem_setData_const_QVariant_R_int", "set_data", ["Variant", "Int32"] of String},
         {"bg_QStandardItem_clone_", "clone", [] of String},
         {"bg_QStandardItem_type_", "type", [] of String},
@@ -107563,6 +107518,7 @@ module Qt
     %}
     jump_table = Binding::BgJumptable_QStandardItem.new(
       bg_QStandardItem_data_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_data_int") %} Proc(Void*, Int32, Binding::CrystalVariant*).new{|_crystal_, role| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).data(role).to_unsafe)) } } {% else %} nil {% end %}),
+      bg_QStandardItem_setData_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Void).new{|_crystal_, value| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).data=(Qt::Variant.new(value.value)) } } {% else %} nil {% end %}),
       bg_QStandardItem_setData_const_QVariant_R_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R_int") %} Proc(Void*, Binding::CrystalVariant*, Int32, Void).new{|_crystal_, value, role| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_data(Qt::Variant.new(value.value), role) } } {% else %} nil {% end %}),
       bg_QStandardItem_clone_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_clone_") %} Proc(Void*, Binding::QStandardItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QStandardItem).null) { (_crystal_.as(typeof(self)).clone().try(&.to_unsafe) || Pointer(Binding::QStandardItem).null) } } {% else %} nil {% end %}),
       bg_QStandardItem_type_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_type_") %} Proc(Void*, Int32).new{|_crystal_| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).type() } } {% else %} nil {% end %}),
@@ -107585,6 +107541,7 @@ module Qt
       forwarded = [] of String
       [
         {"bg_QStandardItem_data_int", "data", ["Int32"] of String},
+        {"bg_QStandardItem_setData_const_QVariant_R", "data=", ["Variant"] of String},
         {"bg_QStandardItem_setData_const_QVariant_R_int", "set_data", ["Variant", "Int32"] of String},
         {"bg_QStandardItem_clone_", "clone", [] of String},
         {"bg_QStandardItem_type_", "type", [] of String},
@@ -107609,6 +107566,7 @@ module Qt
     %}
     jump_table = Binding::BgJumptable_QStandardItem.new(
       bg_QStandardItem_data_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_data_int") %} Proc(Void*, Int32, Binding::CrystalVariant*).new{|_crystal_, role| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).data(role).to_unsafe)) } } {% else %} nil {% end %}),
+      bg_QStandardItem_setData_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Void).new{|_crystal_, value| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).data=(Qt::Variant.new(value.value)) } } {% else %} nil {% end %}),
       bg_QStandardItem_setData_const_QVariant_R_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R_int") %} Proc(Void*, Binding::CrystalVariant*, Int32, Void).new{|_crystal_, value, role| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_data(Qt::Variant.new(value.value), role) } } {% else %} nil {% end %}),
       bg_QStandardItem_clone_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_clone_") %} Proc(Void*, Binding::QStandardItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QStandardItem).null) { (_crystal_.as(typeof(self)).clone().try(&.to_unsafe) || Pointer(Binding::QStandardItem).null) } } {% else %} nil {% end %}),
       bg_QStandardItem_type_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_type_") %} Proc(Void*, Int32).new{|_crystal_| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).type() } } {% else %} nil {% end %}),
@@ -107630,6 +107588,10 @@ module Qt
       {% end %}
     {% end %}
     Qt::Variant.new(Binding.bg_QStandardItem_data_int(self, role))
+    end
+    
+    def data=(value : Variant) : Void
+      Binding.bg_QStandardItem_setData_const_QVariant_R(self, (value.to_unsafe))
     end
     
     @[BindgenWrapper]
@@ -108008,8 +107970,16 @@ module Qt
     Binding.bg_QStandardItem_write_QDataStream_R(self, out_)
     end
     
+    @[BindgenWrapper]
     def <(other : StandardItem) : Bool
-      Binding.bg_QStandardItem__OPERATOR_lt_const_QStandardItem_R(self, other)
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:<)
+          return _superclass_.<(other)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QStandardItem__OPERATOR_lt_const_QStandardItem_R(self, other)
     end
     
     protected def initialize(other : StandardItem)
@@ -108023,6 +107993,7 @@ module Qt
       forwarded = [] of String
       [
         {"bg_QStandardItem_data_int", "data", ["Int32"] of String},
+        {"bg_QStandardItem_setData_const_QVariant_R", "data=", ["Variant"] of String},
         {"bg_QStandardItem_setData_const_QVariant_R_int", "set_data", ["Variant", "Int32"] of String},
         {"bg_QStandardItem_clone_", "clone", [] of String},
         {"bg_QStandardItem_type_", "type", [] of String},
@@ -108047,6 +108018,7 @@ module Qt
     %}
     jump_table = Binding::BgJumptable_QStandardItem.new(
       bg_QStandardItem_data_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_data_int") %} Proc(Void*, Int32, Binding::CrystalVariant*).new{|_crystal_, role| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).data(role).to_unsafe)) } } {% else %} nil {% end %}),
+      bg_QStandardItem_setData_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Void).new{|_crystal_, value| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).data=(Qt::Variant.new(value.value)) } } {% else %} nil {% end %}),
       bg_QStandardItem_setData_const_QVariant_R_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R_int") %} Proc(Void*, Binding::CrystalVariant*, Int32, Void).new{|_crystal_, value, role| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_data(Qt::Variant.new(value.value), role) } } {% else %} nil {% end %}),
       bg_QStandardItem_clone_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_clone_") %} Proc(Void*, Binding::QStandardItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QStandardItem).null) { (_crystal_.as(typeof(self)).clone().try(&.to_unsafe) || Pointer(Binding::QStandardItem).null) } } {% else %} nil {% end %}),
       bg_QStandardItem_type_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_type_") %} Proc(Void*, Int32).new{|_crystal_| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).type() } } {% else %} nil {% end %}),
@@ -108069,6 +108041,7 @@ module Qt
       forwarded = [] of String
       [
         {"bg_QStandardItem_data_int", "data", ["Int32"] of String},
+        {"bg_QStandardItem_setData_const_QVariant_R", "data=", ["Variant"] of String},
         {"bg_QStandardItem_setData_const_QVariant_R_int", "set_data", ["Variant", "Int32"] of String},
         {"bg_QStandardItem_clone_", "clone", [] of String},
         {"bg_QStandardItem_type_", "type", [] of String},
@@ -108093,6 +108066,7 @@ module Qt
     %}
     jump_table = Binding::BgJumptable_QStandardItem.new(
       bg_QStandardItem_data_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_data_int") %} Proc(Void*, Int32, Binding::CrystalVariant*).new{|_crystal_, role| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).data(role).to_unsafe)) } } {% else %} nil {% end %}),
+      bg_QStandardItem_setData_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Void).new{|_crystal_, value| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).data=(Qt::Variant.new(value.value)) } } {% else %} nil {% end %}),
       bg_QStandardItem_setData_const_QVariant_R_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_setData_const_QVariant_R_int") %} Proc(Void*, Binding::CrystalVariant*, Int32, Void).new{|_crystal_, value, role| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_data(Qt::Variant.new(value.value), role) } } {% else %} nil {% end %}),
       bg_QStandardItem_clone_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_clone_") %} Proc(Void*, Binding::QStandardItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QStandardItem).null) { (_crystal_.as(typeof(self)).clone().try(&.to_unsafe) || Pointer(Binding::QStandardItem).null) } } {% else %} nil {% end %}),
       bg_QStandardItem_type_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QStandardItem_type_") %} Proc(Void*, Int32).new{|_crystal_| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).type() } } {% else %} nil {% end %}),
@@ -108159,6 +108133,10 @@ module Qt
         Binding.bg_QStandardItem_write_SUPER_QDataStream_R(@myself, out_)
       end
       
+      def <(other : StandardItem) : Bool
+        Binding.bg_QStandardItem__OPERATOR_lt_SUPER_const_QStandardItem_R(@myself, other)
+      end
+      
     end
     private def superclass
       Superclass.new(self)
@@ -108180,11 +108158,7 @@ module Qt
       Binding.bg_QStandardItemModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QStandardItemModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QStandardItemModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -109631,11 +109605,7 @@ module Qt
       Binding.bg_QStyleHints_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QStyleHints_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QStyleHints_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -110045,11 +110015,7 @@ module Qt
       Binding.bg_QTextObject_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTextObject_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTextObject_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -110337,11 +110303,7 @@ module Qt
       Binding.bg_QTextBlockGroup_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTextBlockGroup_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTextBlockGroup_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -110670,11 +110632,7 @@ module Qt
       Binding.bg_QTextFrame_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTextFrame_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTextFrame_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -111421,11 +111379,7 @@ module Qt
       Binding.bg_QSyntaxHighlighter_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSyntaxHighlighter_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSyntaxHighlighter_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -111914,11 +111868,7 @@ module Qt
       Binding.bg_QTextList_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTextList_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTextList_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -112320,11 +112270,7 @@ module Qt
       Binding.bg_QTextTable_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTextTable_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTextTable_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -112611,11 +112557,7 @@ module Qt
       Binding.bg_QValidator_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QValidator_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QValidator_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -112947,11 +112889,7 @@ module Qt
       Binding.bg_QIntValidator_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QIntValidator_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QIntValidator_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -113325,11 +113263,7 @@ module Qt
       Binding.bg_QDoubleValidator_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QDoubleValidator_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QDoubleValidator_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -113744,11 +113678,7 @@ module Qt
       Binding.bg_QRegularExpressionValidator_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QRegularExpressionValidator_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QRegularExpressionValidator_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -114280,11 +114210,7 @@ module Qt
       Binding.bg_QWidget_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QWidget_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QWidget_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -115175,8 +115101,16 @@ module Qt
       Binding.bg_QWidget_releaseShortcut_int(self, id)
     end
     
+    def shortcut_enabled=(id : Int32) : Void
+      Binding.bg_QWidget_setShortcutEnabled_int(self, id)
+    end
+    
     def set_shortcut_enabled(id : Int32, enable : Bool = true) : Void
       Binding.bg_QWidget_setShortcutEnabled_int_bool(self, id, enable)
+    end
+    
+    def shortcut_auto_repeat=(id : Int32) : Void
+      Binding.bg_QWidget_setShortcutAutoRepeat_int(self, id)
     end
     
     def set_shortcut_auto_repeat(id : Int32, enable : Bool = true) : Void
@@ -115532,6 +115466,10 @@ module Qt
       Binding.bg_QWidget_windowFlags_(self)
     end
     
+    def window_flag=(unnamed_arg_0 : WindowType) : Void
+      Binding.bg_QWidget_setWindowFlag_Qt__WindowType(self, unnamed_arg_0)
+    end
+    
     def set_window_flag(unnamed_arg_0 : WindowType, on : Bool = true) : Void
       Binding.bg_QWidget_setWindowFlag_Qt__WindowType_bool(self, unnamed_arg_0, on)
     end
@@ -115554,6 +115492,10 @@ module Qt
     
     def child_at(p : Point) : Widget?
       Binding.bg_QWidget_childAt_const_QPoint_R(self, p).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+    end
+    
+    def attribute=(unnamed_arg_0 : Widget::Attribute) : Void
+      Binding.bg_QWidget_setAttribute_Qt__WidgetAttribute(self, unnamed_arg_0)
     end
     
     def set_attribute(unnamed_arg_0 : Widget::Attribute, on : Bool = true) : Void
@@ -116025,7 +115967,7 @@ module Qt
       Binding.bg_QWidget_updateMicroFocus_(self)
     end
     
-    protected def create(unnamed_arg_0 : LibC::ULongLong, initialize_window : Bool = true, destroy_old_window : Bool = true) : Void
+    protected def create(unnamed_arg_0 : LibC::ULongLong = 0, initialize_window : Bool = true, destroy_old_window : Bool = true) : Void
       Binding.bg_QWidget_create_WId_bool_bool(self, unnamed_arg_0, initialize_window, destroy_old_window)
     end
     
@@ -116302,7 +116244,7 @@ module Qt
       IgnoreMask = 4
     end
     def as_paint_device() : PaintDevice
-      PaintDevice.bg_discover(Binding.bg_QWidget_AS_PaintDevice_(self))
+      PaintDevice.bg_discover(Binding.bg_QWidget_AS_QPaintDevice_(self))
     end
     
     def to?(_type_ : T.class) forall T
@@ -116754,11 +116696,7 @@ module Qt
       Binding.bg_QAbstractButton_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractButton_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractButton_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -118004,11 +117942,7 @@ module Qt
       Binding.bg_QAbstractSpinBox_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractSpinBox_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractSpinBox_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -119339,11 +119273,7 @@ module Qt
       Binding.bg_QAbstractSlider_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractSlider_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractSlider_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -119607,6 +119537,10 @@ module Qt
       {% end %}
     {% end %}
     Binding.bg_QAbstractSlider_event_QEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
+    end
+    
+    protected def repeat_action=(action : AbstractSlider::SliderAction) : Void
+      Binding.bg_QAbstractSlider_setRepeatAction_QAbstractSlider__SliderAction(self, action)
     end
     
     protected def set_repeat_action(action : AbstractSlider::SliderAction, threshold_time : Int32 = 500, repeat_time : Int32 = 50) : Void
@@ -120600,11 +120534,7 @@ module Qt
       Binding.bg_QSlider_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSlider_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSlider_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -121699,11 +121629,7 @@ module Qt
       Binding.bg_QStyle_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QStyle_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QStyle_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -122934,11 +122860,7 @@ module Qt
       Binding.bg_QTabBar_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTabBar_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTabBar_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -124243,11 +124165,7 @@ module Qt
       Binding.bg_QTabWidget_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTabWidget_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTabWidget_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -124553,6 +124471,11 @@ module Qt
       {% end %}
     {% end %}
     Binding.bg_QTabWidget_hasHeightForWidth_(self)
+    end
+    
+    def corner_widget=(w : Widget) : Void
+      BindgenHelper.keep_alive(w)
+    Binding.bg_QTabWidget_setCornerWidget_QWidget_X(self, (w.try(&.to_unsafe) || Pointer(Binding::QWidget).null))
     end
     
     def set_corner_widget(w : Widget, corner : Corner = Corner::TopRightCorner) : Void
@@ -125451,11 +125374,7 @@ module Qt
       Binding.bg_QRubberBand_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QRubberBand_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QRubberBand_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -126409,11 +126328,7 @@ module Qt
       Binding.bg_QFrame_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QFrame_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QFrame_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -130300,11 +130215,7 @@ module Qt
       Binding.bg_QAbstractItemDelegate_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractItemDelegate_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractItemDelegate_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -130797,11 +130708,7 @@ module Qt
       Binding.bg_QAbstractScrollArea_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractScrollArea_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractScrollArea_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -132040,11 +131947,7 @@ module Qt
       Binding.bg_QAbstractItemView_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAbstractItemView_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAbstractItemView_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -134184,11 +134087,7 @@ module Qt
       Binding.bg_QAction_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QAction_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QAction_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -134203,11 +134102,11 @@ module Qt
       ([@type] + @type.ancestors).select(&.<(Action)).map{|x| methods = methods + x.methods}
       forwarded = [] of String
       [
-        {"bg_QAction_event_QEvent_X", "event", ["Event"] of String},
-        {"bg_QObject_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "Event"] of String},
+        {"bg_QAction_event_QEvent_X", "event", ["::Qt::Event"] of String},
+        {"bg_QObject_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "::Qt::Event"] of String},
         {"bg_QObject_timerEvent_QTimerEvent_X", "timer_event", ["TimerEvent"] of String},
         {"bg_QObject_childEvent_QChildEvent_X", "child_event", ["ChildEvent"] of String},
-        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
+        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["::Qt::Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
       ].each do |sig|
@@ -134227,11 +134126,11 @@ module Qt
       end
     %}
     jump_table = Binding::BgJumptable_QAction.new(
-      bg_QAction_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QAction_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QAction_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QAction_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QObject_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), ::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_timerEvent_QTimerEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_timerEvent_QTimerEvent_X") %} Proc(Void*, Binding::QTimerEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).timer_event(TimerEvent.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_childEvent_QChildEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_childEvent_QChildEvent_X") %} Proc(Void*, Binding::QChildEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).child_event(ChildEvent.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
     )
@@ -134251,11 +134150,11 @@ module Qt
       ([@type] + @type.ancestors).select(&.<(Action)).map{|x| methods = methods + x.methods}
       forwarded = [] of String
       [
-        {"bg_QAction_event_QEvent_X", "event", ["Event"] of String},
-        {"bg_QObject_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "Event"] of String},
+        {"bg_QAction_event_QEvent_X", "event", ["::Qt::Event"] of String},
+        {"bg_QObject_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "::Qt::Event"] of String},
         {"bg_QObject_timerEvent_QTimerEvent_X", "timer_event", ["TimerEvent"] of String},
         {"bg_QObject_childEvent_QChildEvent_X", "child_event", ["ChildEvent"] of String},
-        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
+        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["::Qt::Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
       ].each do |sig|
@@ -134275,11 +134174,11 @@ module Qt
       end
     %}
     jump_table = Binding::BgJumptable_QAction.new(
-      bg_QAction_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QAction_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QAction_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QAction_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QObject_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), ::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_timerEvent_QTimerEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_timerEvent_QTimerEvent_X") %} Proc(Void*, Binding::QTimerEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).timer_event(TimerEvent.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_childEvent_QChildEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_childEvent_QChildEvent_X") %} Proc(Void*, Binding::QChildEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).child_event(ChildEvent.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
     )
@@ -134299,11 +134198,11 @@ module Qt
       ([@type] + @type.ancestors).select(&.<(Action)).map{|x| methods = methods + x.methods}
       forwarded = [] of String
       [
-        {"bg_QAction_event_QEvent_X", "event", ["Event"] of String},
-        {"bg_QObject_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "Event"] of String},
+        {"bg_QAction_event_QEvent_X", "event", ["::Qt::Event"] of String},
+        {"bg_QObject_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "::Qt::Event"] of String},
         {"bg_QObject_timerEvent_QTimerEvent_X", "timer_event", ["TimerEvent"] of String},
         {"bg_QObject_childEvent_QChildEvent_X", "child_event", ["ChildEvent"] of String},
-        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
+        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["::Qt::Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
       ].each do |sig|
@@ -134323,11 +134222,11 @@ module Qt
       end
     %}
     jump_table = Binding::BgJumptable_QAction.new(
-      bg_QAction_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QAction_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QAction_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QAction_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QObject_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), ::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_timerEvent_QTimerEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_timerEvent_QTimerEvent_X") %} Proc(Void*, Binding::QTimerEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).timer_event(TimerEvent.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_childEvent_QChildEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_childEvent_QChildEvent_X") %} Proc(Void*, Binding::QChildEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).child_event(ChildEvent.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
     )
@@ -134535,7 +134434,7 @@ module Qt
     end
     
     @[BindgenWrapper]
-    protected def event(event : Event) : Bool
+    protected def event(event : ::Qt::Event) : Bool
       {% unless @type.annotation(BindgenWrapper) %}
       {% if @type.has_method?("superclass") %}
         if (_superclass_ = superclass).responds_to?(:event)
@@ -134557,11 +134456,11 @@ module Qt
       ([@type] + @type.ancestors).select(&.<(Action)).map{|x| methods = methods + x.methods}
       forwarded = [] of String
       [
-        {"bg_QAction_event_QEvent_X", "event", ["Event"] of String},
-        {"bg_QObject_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "Event"] of String},
+        {"bg_QAction_event_QEvent_X", "event", ["::Qt::Event"] of String},
+        {"bg_QObject_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "::Qt::Event"] of String},
         {"bg_QObject_timerEvent_QTimerEvent_X", "timer_event", ["TimerEvent"] of String},
         {"bg_QObject_childEvent_QChildEvent_X", "child_event", ["ChildEvent"] of String},
-        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
+        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["::Qt::Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
       ].each do |sig|
@@ -134581,11 +134480,11 @@ module Qt
       end
     %}
     jump_table = Binding::BgJumptable_QAction.new(
-      bg_QAction_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QAction_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QAction_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QAction_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QObject_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), ::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_timerEvent_QTimerEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_timerEvent_QTimerEvent_X") %} Proc(Void*, Binding::QTimerEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).timer_event(TimerEvent.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_childEvent_QChildEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_childEvent_QChildEvent_X") %} Proc(Void*, Binding::QChildEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).child_event(ChildEvent.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
     )
@@ -134664,7 +134563,7 @@ module Qt
       Hover = 1
     end
     @[BindgenWrapper]
-    def event_filter(watched : Object, event : Event) : Bool
+    def event_filter(watched : Object, event : ::Qt::Event) : Bool
       {% unless @type.annotation(BindgenWrapper) %}
       {% if @type.has_method?("superclass") %}
         if (_superclass_ = superclass).responds_to?(:event_filter)
@@ -134700,7 +134599,7 @@ module Qt
     end
     
     @[BindgenWrapper]
-    protected def custom_event(event : Event) : Void
+    protected def custom_event(event : ::Qt::Event) : Void
       {% unless @type.annotation(BindgenWrapper) %}
       {% if @type.has_method?("superclass") %}
         if (_superclass_ = superclass).responds_to?(:custom_event)
@@ -134765,11 +134664,11 @@ module Qt
     private class Superclass
       def initialize(@myself : Action)
       end
-      protected def event(event : Event) : Bool
+      protected def event(event : ::Qt::Event) : Bool
         Binding.bg_QAction_event_SUPER_QEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
       end
       
-      def event_filter(watched : Object, event : Event) : Bool
+      def event_filter(watched : Object, event : ::Qt::Event) : Bool
         Binding.bg_QObject_eventFilter_SUPER_QObject_X_QEvent_X(@myself, (watched.try(&.to_unsafe) || Pointer(Binding::QObject).null), (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
       end
       
@@ -134781,7 +134680,7 @@ module Qt
         Binding.bg_QObject_childEvent_SUPER_QChildEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QChildEvent).null))
       end
       
-      protected def custom_event(event : Event) : Void
+      protected def custom_event(event : ::Qt::Event) : Void
         Binding.bg_QObject_customEvent_SUPER_QEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
       end
       
@@ -134838,11 +134737,7 @@ module Qt
       Binding.bg_QActionGroup_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QActionGroup_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QActionGroup_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -135141,11 +135036,7 @@ module Qt
       Binding.bg_QApplication_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QApplication_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QApplication_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -135229,7 +135120,7 @@ module Qt
       Binding.bg_QApplication_setPalette_STATIC_const_QPalette_R(unnamed_arg_0)
     end
     
-    def self.set_palette(unnamed_arg_0 : Palette, class_name : UInt8*) : Void
+    def self.set_palette(unnamed_arg_0 : Palette, class_name : UInt8*? = nil) : Void
       Binding.bg_QApplication_setPalette_STATIC_const_QPalette_R_const_char_X(unnamed_arg_0, class_name)
     end
     
@@ -135249,7 +135140,7 @@ module Qt
       Binding.bg_QApplication_setFont_STATIC_const_QFont_R(unnamed_arg_0)
     end
     
-    def self.set_font(unnamed_arg_0 : Font, class_name : UInt8*) : Void
+    def self.set_font(unnamed_arg_0 : Font, class_name : UInt8*? = nil) : Void
       Binding.bg_QApplication_setFont_STATIC_const_QFont_R_const_char_X(unnamed_arg_0, class_name)
     end
     
@@ -135371,6 +135262,10 @@ module Qt
     
     def self.is_effect_enabled(unnamed_arg_0 : UIEffect) : Bool
       Binding.bg_QApplication_isEffectEnabled_STATIC_Qt__UIEffect(unnamed_arg_0)
+    end
+    
+    def self.effect_enabled=(unnamed_arg_0 : UIEffect) : Void
+      Binding.bg_QApplication_setEffectEnabled_STATIC_Qt__UIEffect(unnamed_arg_0)
     end
     
     def self.set_effect_enabled(unnamed_arg_0 : UIEffect, enable : Bool = true) : Void
@@ -135848,25 +135743,25 @@ module Qt
       {% if T == LayoutItem %}
         self
       {% elsif T == SpacerItem %}
-        Binding.bg_QLayoutItem_CAST_SpacerItem_(self).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QLayoutItem_CAST_QSpacerItem_(self).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == WidgetItem %}
-        Binding.bg_QLayoutItem_CAST_WidgetItem_(self).try {|ptr| WidgetItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QLayoutItem_CAST_QWidgetItem_(self).try {|ptr| WidgetItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == WidgetItemV2 %}
-        Binding.bg_QLayoutItem_CAST_WidgetItemV2_(self).try {|ptr| WidgetItemV2.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QLayoutItem_CAST_QWidgetItemV2_(self).try {|ptr| WidgetItemV2.bg_discover(ptr) unless ptr.null?}
       {% elsif T == Layout %}
-        Binding.bg_QLayoutItem_CAST_Layout_(self).try {|ptr| Layout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QLayoutItem_CAST_QLayout_(self).try {|ptr| Layout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GridLayout %}
-        Binding.bg_QLayoutItem_CAST_GridLayout_(self).try {|ptr| GridLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QLayoutItem_CAST_QGridLayout_(self).try {|ptr| GridLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == BoxLayout %}
-        Binding.bg_QLayoutItem_CAST_BoxLayout_(self).try {|ptr| BoxLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QLayoutItem_CAST_QBoxLayout_(self).try {|ptr| BoxLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == HBoxLayout %}
-        Binding.bg_QLayoutItem_CAST_HBoxLayout_(self).try {|ptr| HBoxLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QLayoutItem_CAST_QHBoxLayout_(self).try {|ptr| HBoxLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == VBoxLayout %}
-        Binding.bg_QLayoutItem_CAST_VBoxLayout_(self).try {|ptr| VBoxLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QLayoutItem_CAST_QVBoxLayout_(self).try {|ptr| VBoxLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == FormLayout %}
-        Binding.bg_QLayoutItem_CAST_FormLayout_(self).try {|ptr| FormLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QLayoutItem_CAST_QFormLayout_(self).try {|ptr| FormLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == StackedLayout %}
-        Binding.bg_QLayoutItem_CAST_StackedLayout_(self).try {|ptr| StackedLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QLayoutItem_CAST_QStackedLayout_(self).try {|ptr| StackedLayout.bg_discover(ptr) unless ptr.null?}
       {% else %}
         {% raise "Can't cast #{@type} to #{T}" %}
       {% end %}
@@ -137045,11 +136940,7 @@ module Qt
       Binding.bg_QLayout_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QLayout_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QLayout_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -137622,7 +137513,7 @@ module Qt
       SetMinAndMaxSize = 5
     end
     def as_layout_item() : LayoutItem
-      LayoutItem.bg_discover(Binding.bg_QLayout_AS_LayoutItem_(self))
+      LayoutItem.bg_discover(Binding.bg_QLayout_AS_QLayoutItem_(self))
     end
     
     def to?(_type_ : T.class) forall T
@@ -137908,11 +137799,7 @@ module Qt
       Binding.bg_QGridLayout_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGridLayout_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGridLayout_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -137952,6 +137839,8 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QLayout_widget_", "widget", [] of String},
+        {"bg_QLayout_spacerItem_", "spacer_item", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -137994,6 +137883,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QLayout_widget_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_widget_") %} Proc(Void*, Binding::QWidget*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QWidget).null) { (_crystal_.as(typeof(self)).widget().try(&.to_unsafe) || Pointer(Binding::QWidget).null) } } {% else %} nil {% end %}),
+      bg_QLayout_spacerItem_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_spacerItem_") %} Proc(Void*, Binding::QSpacerItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QSpacerItem).null) { (_crystal_.as(typeof(self)).spacer_item().try(&.to_unsafe) || Pointer(Binding::QSpacerItem).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QGridLayout_JUMPTABLE_BgJumptable_QGridLayout_R(result, pointerof(jump_table))
     {% end %}
@@ -138035,6 +137926,8 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QLayout_widget_", "widget", [] of String},
+        {"bg_QLayout_spacerItem_", "spacer_item", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -138077,6 +137970,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QLayout_widget_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_widget_") %} Proc(Void*, Binding::QWidget*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QWidget).null) { (_crystal_.as(typeof(self)).widget().try(&.to_unsafe) || Pointer(Binding::QWidget).null) } } {% else %} nil {% end %}),
+      bg_QLayout_spacerItem_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_spacerItem_") %} Proc(Void*, Binding::QSpacerItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QSpacerItem).null) { (_crystal_.as(typeof(self)).spacer_item().try(&.to_unsafe) || Pointer(Binding::QSpacerItem).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QGridLayout_JUMPTABLE_BgJumptable_QGridLayout_R(result, pointerof(jump_table))
     {% end %}
@@ -138538,6 +138433,30 @@ module Qt
     Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
     end
     
+    @[BindgenWrapper]
+    def widget() : Widget?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:widget)
+          return _superclass_.widget()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_widget_(self).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+    end
+    
+    @[BindgenWrapper]
+    def spacer_item() : SpacerItem?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:spacer_item)
+          return _superclass_.spacer_item()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_spacerItem_(self).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+    end
+    
     def to?(_type_ : T.class) forall T
       {% if T == GridLayout %}
         self
@@ -138664,6 +138583,14 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      def widget() : Widget?
+        Binding.bg_QLayout_widget_SUPER_(@myself).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+      end
+      
+      def spacer_item() : SpacerItem?
+        Binding.bg_QLayout_spacerItem_SUPER_(@myself).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+      end
+      
     end
     private def superclass
       Superclass.new(self)
@@ -138685,11 +138612,7 @@ module Qt
       Binding.bg_QBoxLayout_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QBoxLayout_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QBoxLayout_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -138729,6 +138652,8 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QLayout_widget_", "widget", [] of String},
+        {"bg_QLayout_spacerItem_", "spacer_item", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -138771,6 +138696,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QLayout_widget_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_widget_") %} Proc(Void*, Binding::QWidget*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QWidget).null) { (_crystal_.as(typeof(self)).widget().try(&.to_unsafe) || Pointer(Binding::QWidget).null) } } {% else %} nil {% end %}),
+      bg_QLayout_spacerItem_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_spacerItem_") %} Proc(Void*, Binding::QSpacerItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QSpacerItem).null) { (_crystal_.as(typeof(self)).spacer_item().try(&.to_unsafe) || Pointer(Binding::QSpacerItem).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QBoxLayout_JUMPTABLE_BgJumptable_QBoxLayout_R(result, pointerof(jump_table))
     {% end %}
@@ -139190,6 +139117,30 @@ module Qt
     Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
     end
     
+    @[BindgenWrapper]
+    def widget() : Widget?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:widget)
+          return _superclass_.widget()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_widget_(self).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+    end
+    
+    @[BindgenWrapper]
+    def spacer_item() : SpacerItem?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:spacer_item)
+          return _superclass_.spacer_item()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_spacerItem_(self).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+    end
+    
     def to?(_type_ : T.class) forall T
       {% if T == BoxLayout %}
         self
@@ -139324,6 +139275,14 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      def widget() : Widget?
+        Binding.bg_QLayout_widget_SUPER_(@myself).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+      end
+      
+      def spacer_item() : SpacerItem?
+        Binding.bg_QLayout_spacerItem_SUPER_(@myself).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+      end
+      
     end
     private def superclass
       Superclass.new(self)
@@ -139345,11 +139304,7 @@ module Qt
       Binding.bg_QHBoxLayout_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QHBoxLayout_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QHBoxLayout_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -139388,6 +139343,8 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QLayout_widget_", "widget", [] of String},
+        {"bg_QLayout_spacerItem_", "spacer_item", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -139430,6 +139387,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QLayout_widget_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_widget_") %} Proc(Void*, Binding::QWidget*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QWidget).null) { (_crystal_.as(typeof(self)).widget().try(&.to_unsafe) || Pointer(Binding::QWidget).null) } } {% else %} nil {% end %}),
+      bg_QLayout_spacerItem_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_spacerItem_") %} Proc(Void*, Binding::QSpacerItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QSpacerItem).null) { (_crystal_.as(typeof(self)).spacer_item().try(&.to_unsafe) || Pointer(Binding::QSpacerItem).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QHBoxLayout_JUMPTABLE_BgJumptable_QHBoxLayout_R(result, pointerof(jump_table))
     {% end %}
@@ -139472,6 +139431,8 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QLayout_widget_", "widget", [] of String},
+        {"bg_QLayout_spacerItem_", "spacer_item", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -139514,6 +139475,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QLayout_widget_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_widget_") %} Proc(Void*, Binding::QWidget*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QWidget).null) { (_crystal_.as(typeof(self)).widget().try(&.to_unsafe) || Pointer(Binding::QWidget).null) } } {% else %} nil {% end %}),
+      bg_QLayout_spacerItem_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_spacerItem_") %} Proc(Void*, Binding::QSpacerItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QSpacerItem).null) { (_crystal_.as(typeof(self)).spacer_item().try(&.to_unsafe) || Pointer(Binding::QSpacerItem).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QHBoxLayout_JUMPTABLE_BgJumptable_QHBoxLayout_R(result, pointerof(jump_table))
     {% end %}
@@ -139827,6 +139790,30 @@ module Qt
     Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
     end
     
+    @[BindgenWrapper]
+    def widget() : Widget?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:widget)
+          return _superclass_.widget()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_widget_(self).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+    end
+    
+    @[BindgenWrapper]
+    def spacer_item() : SpacerItem?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:spacer_item)
+          return _superclass_.spacer_item()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_spacerItem_(self).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+    end
+    
     def to?(_type_ : T.class) forall T
       {% if T == HBoxLayout %}
         self
@@ -139953,6 +139940,14 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      def widget() : Widget?
+        Binding.bg_QLayout_widget_SUPER_(@myself).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+      end
+      
+      def spacer_item() : SpacerItem?
+        Binding.bg_QLayout_spacerItem_SUPER_(@myself).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+      end
+      
     end
     private def superclass
       Superclass.new(self)
@@ -139974,11 +139969,7 @@ module Qt
       Binding.bg_QVBoxLayout_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QVBoxLayout_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QVBoxLayout_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -140017,6 +140008,8 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QLayout_widget_", "widget", [] of String},
+        {"bg_QLayout_spacerItem_", "spacer_item", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -140059,6 +140052,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QLayout_widget_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_widget_") %} Proc(Void*, Binding::QWidget*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QWidget).null) { (_crystal_.as(typeof(self)).widget().try(&.to_unsafe) || Pointer(Binding::QWidget).null) } } {% else %} nil {% end %}),
+      bg_QLayout_spacerItem_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_spacerItem_") %} Proc(Void*, Binding::QSpacerItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QSpacerItem).null) { (_crystal_.as(typeof(self)).spacer_item().try(&.to_unsafe) || Pointer(Binding::QSpacerItem).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QVBoxLayout_JUMPTABLE_BgJumptable_QVBoxLayout_R(result, pointerof(jump_table))
     {% end %}
@@ -140101,6 +140096,8 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QLayout_widget_", "widget", [] of String},
+        {"bg_QLayout_spacerItem_", "spacer_item", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -140143,6 +140140,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QLayout_widget_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_widget_") %} Proc(Void*, Binding::QWidget*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QWidget).null) { (_crystal_.as(typeof(self)).widget().try(&.to_unsafe) || Pointer(Binding::QWidget).null) } } {% else %} nil {% end %}),
+      bg_QLayout_spacerItem_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_spacerItem_") %} Proc(Void*, Binding::QSpacerItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QSpacerItem).null) { (_crystal_.as(typeof(self)).spacer_item().try(&.to_unsafe) || Pointer(Binding::QSpacerItem).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QVBoxLayout_JUMPTABLE_BgJumptable_QVBoxLayout_R(result, pointerof(jump_table))
     {% end %}
@@ -140456,6 +140455,30 @@ module Qt
     Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
     end
     
+    @[BindgenWrapper]
+    def widget() : Widget?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:widget)
+          return _superclass_.widget()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_widget_(self).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+    end
+    
+    @[BindgenWrapper]
+    def spacer_item() : SpacerItem?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:spacer_item)
+          return _superclass_.spacer_item()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_spacerItem_(self).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+    end
+    
     def to?(_type_ : T.class) forall T
       {% if T == VBoxLayout %}
         self
@@ -140582,6 +140605,14 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      def widget() : Widget?
+        Binding.bg_QLayout_widget_SUPER_(@myself).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+      end
+      
+      def spacer_item() : SpacerItem?
+        Binding.bg_QLayout_spacerItem_SUPER_(@myself).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+      end
+      
     end
     private def superclass
       Superclass.new(self)
@@ -140603,11 +140634,7 @@ module Qt
       Binding.bg_QButtonGroup_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QButtonGroup_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QButtonGroup_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -140940,11 +140967,7 @@ module Qt
       Binding.bg_QCalendarWidget_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QCalendarWidget_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QCalendarWidget_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -142109,11 +142132,7 @@ module Qt
       Binding.bg_QCheckBox_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QCheckBox_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QCheckBox_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -143249,11 +143268,7 @@ module Qt
       Binding.bg_QDialog_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QDialog_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QDialog_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -144748,11 +144763,7 @@ module Qt
       Binding.bg_QColorDialog_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QColorDialog_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QColorDialog_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -145042,6 +145053,10 @@ module Qt
     
     def selected_color() : Color
       Color.new(unwrap: Binding.bg_QColorDialog_selectedColor_(self))
+    end
+    
+    def option=(option : ColorDialog::Option) : Void
+      Binding.bg_QColorDialog_setOption_QColorDialog__ColorDialogOption(self, option)
     end
     
     def set_option(option : ColorDialog::Option, on : Bool = true) : Void
@@ -145999,11 +146014,7 @@ module Qt
       Binding.bg_QColumnView_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QColumnView_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QColumnView_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -147960,11 +147971,7 @@ module Qt
       Binding.bg_QComboBox_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QComboBox_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QComboBox_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -149424,11 +149431,7 @@ module Qt
       Binding.bg_QPushButton_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QPushButton_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QPushButton_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -150850,11 +150853,7 @@ module Qt
       Binding.bg_QCommandLinkButton_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QCommandLinkButton_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QCommandLinkButton_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -152102,11 +152101,7 @@ module Qt
       Binding.bg_QCommonStyle_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QCommonStyle_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QCommonStyle_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -152831,11 +152826,7 @@ module Qt
       Binding.bg_QCompleter_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QCompleter_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QCompleter_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -153373,11 +153364,7 @@ module Qt
       Binding.bg_QDataWidgetMapper_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QDataWidgetMapper_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QDataWidgetMapper_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -153726,11 +153713,7 @@ module Qt
       Binding.bg_QDateTimeEdit_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QDateTimeEdit_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QDateTimeEdit_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -155778,11 +155761,7 @@ module Qt
       Binding.bg_QTimeEdit_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTimeEdit_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTimeEdit_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -156996,11 +156975,7 @@ module Qt
       Binding.bg_QDateEdit_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QDateEdit_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QDateEdit_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -158214,11 +158189,7 @@ module Qt
       Binding.bg_QDesktopWidget_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QDesktopWidget_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QDesktopWidget_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -159147,11 +159118,7 @@ module Qt
       Binding.bg_QDial_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QDial_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QDial_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -160119,11 +160086,7 @@ module Qt
       Binding.bg_QDialogButtonBox_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QDialogButtonBox_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QDialogButtonBox_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -161740,11 +161703,7 @@ module Qt
       Binding.bg_QDockWidget_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QDockWidget_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QDockWidget_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -163171,11 +163130,7 @@ module Qt
       Binding.bg_QErrorMessage_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QErrorMessage_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QErrorMessage_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -164195,11 +164150,7 @@ module Qt
       Binding.bg_QFileDialog_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QFileDialog_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QFileDialog_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -165070,6 +165021,10 @@ module Qt
     
     def proxy_model() : AbstractProxyModel?
       Binding.bg_QFileDialog_proxyModel_(self).try {|ptr| AbstractProxyModel.bg_discover(ptr) unless ptr.null?}
+    end
+    
+    def option=(option : FileDialog::Option) : Void
+      Binding.bg_QFileDialog_setOption_QFileDialog__Option(self, option)
     end
     
     def set_option(option : FileDialog::Option, on : Bool = true) : Void
@@ -166427,11 +166382,7 @@ module Qt
       Binding.bg_QFileSystemModel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QFileSystemModel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QFileSystemModel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -166872,6 +166823,10 @@ module Qt
     
     def name_filters() : Enumerable(String)
       StringList.new(unwrap: Binding.bg_QFileSystemModel_nameFilters_(self))
+    end
+    
+    def option=(option : FileSystemModel::Option) : Void
+      Binding.bg_QFileSystemModel_setOption_QFileSystemModel__Option(self, option)
     end
     
     def set_option(option : FileSystemModel::Option, on : Bool = true) : Void
@@ -167630,11 +167585,7 @@ module Qt
       Binding.bg_QFocusFrame_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QFocusFrame_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QFocusFrame_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -168565,11 +168516,7 @@ module Qt
       Binding.bg_QFontComboBox_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QFontComboBox_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QFontComboBox_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -169574,11 +169521,7 @@ module Qt
       Binding.bg_QFontDialog_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QFontDialog_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QFontDialog_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -169868,6 +169811,10 @@ module Qt
     
     def selected_font() : Font
       Font.new(unwrap: Binding.bg_QFontDialog_selectedFont_(self))
+    end
+    
+    def option=(option : FontDialog::Option) : Void
+      Binding.bg_QFontDialog_setOption_QFontDialog__FontDialogOption(self, option)
     end
     
     def set_option(option : FontDialog::Option, on : Bool = true) : Void
@@ -170815,11 +170762,7 @@ module Qt
       Binding.bg_QFormLayout_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QFormLayout_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QFormLayout_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -170858,6 +170801,9 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QLayout_minimumHeightForWidth_int", "minimum_height_for_width", ["Int32"] of String},
+        {"bg_QLayout_widget_", "widget", [] of String},
+        {"bg_QLayout_spacerItem_", "spacer_item", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -170899,6 +170845,9 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QLayout_minimumHeightForWidth_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_minimumHeightForWidth_int") %} Proc(Void*, Int32, Int32).new{|_crystal_, unnamed_arg_0| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).minimum_height_for_width(unnamed_arg_0) } } {% else %} nil {% end %}),
+      bg_QLayout_widget_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_widget_") %} Proc(Void*, Binding::QWidget*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QWidget).null) { (_crystal_.as(typeof(self)).widget().try(&.to_unsafe) || Pointer(Binding::QWidget).null) } } {% else %} nil {% end %}),
+      bg_QLayout_spacerItem_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_spacerItem_") %} Proc(Void*, Binding::QSpacerItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QSpacerItem).null) { (_crystal_.as(typeof(self)).spacer_item().try(&.to_unsafe) || Pointer(Binding::QSpacerItem).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QFormLayout_JUMPTABLE_BgJumptable_QFormLayout_R(result, pointerof(jump_table))
     {% end %}
@@ -171414,6 +171363,42 @@ module Qt
     Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
     end
     
+    @[BindgenWrapper]
+    def minimum_height_for_width(unnamed_arg_0 : Int32) : Int32
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:minimum_height_for_width)
+          return _superclass_.minimum_height_for_width(unnamed_arg_0)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_minimumHeightForWidth_int(self, unnamed_arg_0)
+    end
+    
+    @[BindgenWrapper]
+    def widget() : Widget?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:widget)
+          return _superclass_.widget()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_widget_(self).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+    end
+    
+    @[BindgenWrapper]
+    def spacer_item() : SpacerItem?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:spacer_item)
+          return _superclass_.spacer_item()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_spacerItem_(self).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+    end
+    
     def to?(_type_ : T.class) forall T
       {% if T == FormLayout %}
         self
@@ -171536,6 +171521,18 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      def minimum_height_for_width(unnamed_arg_0 : Int32) : Int32
+        Binding.bg_QLayout_minimumHeightForWidth_SUPER_int(@myself, unnamed_arg_0)
+      end
+      
+      def widget() : Widget?
+        Binding.bg_QLayout_widget_SUPER_(@myself).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+      end
+      
+      def spacer_item() : SpacerItem?
+        Binding.bg_QLayout_spacerItem_SUPER_(@myself).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+      end
+      
     end
     private def superclass
       Superclass.new(self)
@@ -171612,11 +171609,7 @@ module Qt
       Binding.bg_QGesture_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGesture_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGesture_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -171924,11 +171917,7 @@ module Qt
       Binding.bg_QPanGesture_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QPanGesture_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QPanGesture_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -172168,11 +172157,7 @@ module Qt
       Binding.bg_QPinchGesture_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QPinchGesture_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QPinchGesture_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -172485,11 +172470,7 @@ module Qt
       Binding.bg_QSwipeGesture_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSwipeGesture_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSwipeGesture_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -172725,11 +172706,7 @@ module Qt
       Binding.bg_QTapGesture_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTapGesture_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTapGesture_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -172949,11 +172926,7 @@ module Qt
       Binding.bg_QTapAndHoldGesture_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTapAndHoldGesture_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTapAndHoldGesture_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -173596,6 +173569,10 @@ module Qt
       Binding.bg_QGraphicsItem_flags_(self)
     end
     
+    def flag=(flag : GraphicsItem::Flag) : Void
+      Binding.bg_QGraphicsItem_setFlag_QGraphicsItem__GraphicsItemFlag(self, flag)
+    end
+    
     def set_flag(flag : GraphicsItem::Flag, enabled : Bool = true) : Void
       Binding.bg_QGraphicsItem_setFlag_QGraphicsItem__GraphicsItemFlag_bool(self, flag, enabled)
     end
@@ -173872,6 +173849,10 @@ module Qt
     def item_transform(other : GraphicsItem) : {Transform, Bool}
       ok_ = BindgenHelper.zero_value(Bool)
     {Transform.new(unwrap: Binding.bg_QGraphicsItem_itemTransform_const_QGraphicsItem_X_bool_X(self, (other.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), pointerof(ok_))), ok_}
+    end
+    
+    def transform=(matrix : Transform) : Void
+      Binding.bg_QGraphicsItem_setTransform_const_QTransform_R(self, matrix)
     end
     
     def set_transform(matrix : Transform, combine : Bool = false) : Void
@@ -174747,31 +174728,31 @@ module Qt
       {% if T == GraphicsItem %}
         self
       {% elsif T == GraphicsObject %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsObject_(self).try {|ptr| GraphicsObject.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsObject_(self).try {|ptr| GraphicsObject.bg_discover(ptr) unless ptr.null?}
       {% elsif T == AbstractGraphicsShapeItem %}
-        Binding.bg_QGraphicsItem_CAST_AbstractGraphicsShapeItem_(self).try {|ptr| AbstractGraphicsShapeItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QAbstractGraphicsShapeItem_(self).try {|ptr| AbstractGraphicsShapeItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsPathItem %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsPathItem_(self).try {|ptr| GraphicsPathItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsPathItem_(self).try {|ptr| GraphicsPathItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsRectItem %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsRectItem_(self).try {|ptr| GraphicsRectItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsRectItem_(self).try {|ptr| GraphicsRectItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsEllipseItem %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsEllipseItem_(self).try {|ptr| GraphicsEllipseItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsEllipseItem_(self).try {|ptr| GraphicsEllipseItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsPolygonItem %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsPolygonItem_(self).try {|ptr| GraphicsPolygonItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsPolygonItem_(self).try {|ptr| GraphicsPolygonItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsLineItem %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsLineItem_(self).try {|ptr| GraphicsLineItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsLineItem_(self).try {|ptr| GraphicsLineItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsPixmapItem %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsPixmapItem_(self).try {|ptr| GraphicsPixmapItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsPixmapItem_(self).try {|ptr| GraphicsPixmapItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsTextItem %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsTextItem_(self).try {|ptr| GraphicsTextItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsTextItem_(self).try {|ptr| GraphicsTextItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsSimpleTextItem %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsSimpleTextItem_(self).try {|ptr| GraphicsSimpleTextItem.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsSimpleTextItem_(self).try {|ptr| GraphicsSimpleTextItem.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsItemGroup %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsItemGroup_(self).try {|ptr| GraphicsItemGroup.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsItemGroup_(self).try {|ptr| GraphicsItemGroup.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsWidget %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsWidget_(self).try {|ptr| GraphicsWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsWidget_(self).try {|ptr| GraphicsWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsProxyWidget %}
-        Binding.bg_QGraphicsItem_CAST_GraphicsProxyWidget_(self).try {|ptr| GraphicsProxyWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsItem_CAST_QGraphicsProxyWidget_(self).try {|ptr| GraphicsProxyWidget.bg_discover(ptr) unless ptr.null?}
       {% else %}
         {% raise "Can't cast #{@type} to #{T}" %}
       {% end %}
@@ -175062,11 +175043,7 @@ module Qt
       Binding.bg_QGraphicsObject_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsObject_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsObject_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -175391,7 +175368,7 @@ module Qt
     end
     
     def as_graphics_item() : GraphicsItem
-      GraphicsItem.bg_discover(Binding.bg_QGraphicsObject_AS_GraphicsItem_(self))
+      GraphicsItem.bg_discover(Binding.bg_QGraphicsObject_AS_QGraphicsItem_(self))
     end
     
     def to?(_type_ : T.class) forall T
@@ -175734,6 +175711,10 @@ module Qt
       Binding.bg_QGraphicsObject_flags_(self)
     end
     
+    def flag=(flag : GraphicsItem::Flag) : Void
+      Binding.bg_QGraphicsObject_setFlag_QGraphicsItem__GraphicsItemFlag(self, flag)
+    end
+    
     def set_flag(flag : GraphicsItem::Flag, enabled : Bool = true) : Void
       Binding.bg_QGraphicsObject_setFlag_QGraphicsItem__GraphicsItemFlag_bool(self, flag, enabled)
     end
@@ -176010,6 +175991,10 @@ module Qt
     def item_transform(other : GraphicsItem) : {Transform, Bool}
       ok_ = BindgenHelper.zero_value(Bool)
     {Transform.new(unwrap: Binding.bg_QGraphicsObject_itemTransform_const_QGraphicsItem_X_bool_X(self, (other.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), pointerof(ok_))), ok_}
+    end
+    
+    def transform=(matrix : Transform) : Void
+      Binding.bg_QGraphicsObject_setTransform_const_QTransform_R(self, matrix)
     end
     
     def set_transform(matrix : Transform, combine : Bool = false) : Void
@@ -182885,11 +182870,7 @@ module Qt
       Binding.bg_QGraphicsTextItem_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsTextItem_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsTextItem_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -182940,6 +182921,12 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QGraphicsObject_advance_int", "advance", ["Int32"] of String},
+        {"bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode", "collides_with_item", ["GraphicsItem", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode", "collides_with_path", ["PainterPath", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X", "scene_event_filter", ["GraphicsItem", "Event"] of String},
+        {"bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X", "wheel_event", ["GraphicsSceneWheelEvent"] of String},
+        {"bg_QGraphicsObject_itemChange_QGraphicsItem__GraphicsItemChange_const_QVariant_R", "item_change", ["GraphicsItem::Change", "Variant"] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -182993,6 +182980,12 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_advance_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_advance_int") %} Proc(Void*, Int32, Void).new{|_crystal_, phase| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).advance(phase) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QGraphicsItem*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, other, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_item(GraphicsItem.bg_discover(other), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QPainterPath*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, path, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_path(PainterPath.bg_discover(path), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X") %} Proc(Void*, Binding::QGraphicsItem*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).scene_event_filter(GraphicsItem.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X") %} Proc(Void*, Binding::QGraphicsSceneWheelEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).wheel_event(GraphicsSceneWheelEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_itemChange_QGraphicsItem__GraphicsItemChange_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_itemChange_QGraphicsItem__GraphicsItemChange_const_QVariant_R") %} Proc(Void*, ::Qt::GraphicsItem::Change, Binding::CrystalVariant*, Binding::CrystalVariant*).new{|_crystal_, change, value| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).item_change(change, Qt::Variant.new(value.value)).to_unsafe)) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QGraphicsTextItem_JUMPTABLE_BgJumptable_QGraphicsTextItem_R(result, pointerof(jump_table))
     {% end %}
@@ -183046,6 +183039,12 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QGraphicsObject_advance_int", "advance", ["Int32"] of String},
+        {"bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode", "collides_with_item", ["GraphicsItem", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode", "collides_with_path", ["PainterPath", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X", "scene_event_filter", ["GraphicsItem", "Event"] of String},
+        {"bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X", "wheel_event", ["GraphicsSceneWheelEvent"] of String},
+        {"bg_QGraphicsObject_itemChange_QGraphicsItem__GraphicsItemChange_const_QVariant_R", "item_change", ["GraphicsItem::Change", "Variant"] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -183099,6 +183098,12 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_advance_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_advance_int") %} Proc(Void*, Int32, Void).new{|_crystal_, phase| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).advance(phase) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QGraphicsItem*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, other, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_item(GraphicsItem.bg_discover(other), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QPainterPath*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, path, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_path(PainterPath.bg_discover(path), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X") %} Proc(Void*, Binding::QGraphicsItem*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).scene_event_filter(GraphicsItem.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X") %} Proc(Void*, Binding::QGraphicsSceneWheelEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).wheel_event(GraphicsSceneWheelEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_itemChange_QGraphicsItem__GraphicsItemChange_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_itemChange_QGraphicsItem__GraphicsItemChange_const_QVariant_R") %} Proc(Void*, ::Qt::GraphicsItem::Change, Binding::CrystalVariant*, Binding::CrystalVariant*).new{|_crystal_, change, value| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).item_change(change, Qt::Variant.new(value.value)).to_unsafe)) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QGraphicsTextItem_JUMPTABLE_BgJumptable_QGraphicsTextItem_R(result, pointerof(jump_table))
     {% end %}
@@ -183718,6 +183723,30 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      def advance(phase : Int32) : Void
+        Binding.bg_QGraphicsObject_advance_SUPER_int(@myself, phase)
+      end
+      
+      def collides_with_item(other : GraphicsItem, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+        Binding.bg_QGraphicsObject_collidesWithItem_SUPER_const_QGraphicsItem_X_Qt__ItemSelectionMode(@myself, (other.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), mode)
+      end
+      
+      def collides_with_path(path : PainterPath, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+        Binding.bg_QGraphicsObject_collidesWithPath_SUPER_const_QPainterPath_R_Qt__ItemSelectionMode(@myself, path, mode)
+      end
+      
+      protected def scene_event_filter(watched : GraphicsItem, event : Event) : Bool
+        Binding.bg_QGraphicsObject_sceneEventFilter_SUPER_QGraphicsItem_X_QEvent_X(@myself, (watched.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
+      end
+      
+      protected def wheel_event(event : GraphicsSceneWheelEvent) : Void
+        Binding.bg_QGraphicsObject_wheelEvent_SUPER_QGraphicsSceneWheelEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneWheelEvent).null))
+      end
+      
+      protected def item_change(change : GraphicsItem::Change, value : Variant) : Variant
+        Qt::Variant.new(Binding.bg_QGraphicsObject_itemChange_SUPER_QGraphicsItem__GraphicsItemChange_const_QVariant_R(@myself, change, (value.to_unsafe)))
+      end
+      
     end
     private def superclass
       Superclass.new(self)
@@ -183804,6 +183833,78 @@ module Qt
       {% end %}
     {% end %}
     Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
+    end
+    
+    @[BindgenWrapper]
+    def advance(phase : Int32) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:advance)
+          return _superclass_.advance(phase)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_advance_int(self, phase)
+    end
+    
+    @[BindgenWrapper]
+    def collides_with_item(other : GraphicsItem, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:collides_with_item)
+          return _superclass_.collides_with_item(other, mode)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode(self, (other.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), mode)
+    end
+    
+    @[BindgenWrapper]
+    def collides_with_path(path : PainterPath, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:collides_with_path)
+          return _superclass_.collides_with_path(path, mode)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode(self, path, mode)
+    end
+    
+    @[BindgenWrapper]
+    protected def scene_event_filter(watched : GraphicsItem, event : Event) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:scene_event_filter)
+          return _superclass_.scene_event_filter(watched, event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X(self, (watched.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def wheel_event(event : GraphicsSceneWheelEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:wheel_event)
+          return _superclass_.wheel_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneWheelEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def item_change(change : GraphicsItem::Change, value : Variant) : Variant
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:item_change)
+          return _superclass_.item_change(change, value)
+        end
+      {% end %}
+    {% end %}
+    Qt::Variant.new(Binding.bg_QGraphicsObject_itemChange_QGraphicsItem__GraphicsItemChange_const_QVariant_R(self, change, (value.to_unsafe)))
     end
     
     def on_link_activated(type : ConnectionType = ConnectionType::AutoConnection, &_proc_ : Proc(String, Void)) : SignalConnection
@@ -185632,17 +185733,17 @@ module Qt
       {% if T == GraphicsLayoutItem %}
         self
       {% elsif T == GraphicsLayout %}
-        Binding.bg_QGraphicsLayoutItem_CAST_GraphicsLayout_(self).try {|ptr| GraphicsLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsLayoutItem_CAST_QGraphicsLayout_(self).try {|ptr| GraphicsLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsAnchorLayout %}
-        Binding.bg_QGraphicsLayoutItem_CAST_GraphicsAnchorLayout_(self).try {|ptr| GraphicsAnchorLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsLayoutItem_CAST_QGraphicsAnchorLayout_(self).try {|ptr| GraphicsAnchorLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsGridLayout %}
-        Binding.bg_QGraphicsLayoutItem_CAST_GraphicsGridLayout_(self).try {|ptr| GraphicsGridLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsLayoutItem_CAST_QGraphicsGridLayout_(self).try {|ptr| GraphicsGridLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsLinearLayout %}
-        Binding.bg_QGraphicsLayoutItem_CAST_GraphicsLinearLayout_(self).try {|ptr| GraphicsLinearLayout.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsLayoutItem_CAST_QGraphicsLinearLayout_(self).try {|ptr| GraphicsLinearLayout.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsWidget %}
-        Binding.bg_QGraphicsLayoutItem_CAST_GraphicsWidget_(self).try {|ptr| GraphicsWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsLayoutItem_CAST_QGraphicsWidget_(self).try {|ptr| GraphicsWidget.bg_discover(ptr) unless ptr.null?}
       {% elsif T == GraphicsProxyWidget %}
-        Binding.bg_QGraphicsLayoutItem_CAST_GraphicsProxyWidget_(self).try {|ptr| GraphicsProxyWidget.bg_discover(ptr) unless ptr.null?}
+        Binding.bg_QGraphicsLayoutItem_CAST_QGraphicsProxyWidget_(self).try {|ptr| GraphicsProxyWidget.bg_discover(ptr) unless ptr.null?}
       {% else %}
         {% raise "Can't cast #{@type} to #{T}" %}
       {% end %}
@@ -185993,11 +186094,7 @@ module Qt
       Binding.bg_QGraphicsAnchor_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsAnchor_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsAnchor_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -186477,11 +186574,7 @@ module Qt
       Binding.bg_QGraphicsEffect_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsEffect_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsEffect_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -186867,11 +186960,7 @@ module Qt
       Binding.bg_QGraphicsColorizeEffect_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsColorizeEffect_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsColorizeEffect_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -187173,11 +187262,7 @@ module Qt
       Binding.bg_QGraphicsBlurEffect_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsBlurEffect_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsBlurEffect_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -187492,11 +187577,7 @@ module Qt
       Binding.bg_QGraphicsDropShadowEffect_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsDropShadowEffect_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsDropShadowEffect_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -187840,11 +187921,7 @@ module Qt
       Binding.bg_QGraphicsOpacityEffect_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsOpacityEffect_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsOpacityEffect_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -188563,11 +188640,7 @@ module Qt
       Binding.bg_QGraphicsItemAnimation_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsItemAnimation_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsItemAnimation_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -188646,7 +188719,7 @@ module Qt
     end
     
     def pos_list() : Enumerable(Tuple(Float64, PointF))
-      Container_QList_QPair_qreal__QPointF___.new(unwrap: Binding.bg_QGraphicsItemAnimation_posList_(self))
+      Container_QList_QPair_double__QPointF___.new(unwrap: Binding.bg_QGraphicsItemAnimation_posList_(self))
     end
     
     def set_pos_at(step : Float64, pos : PointF) : Void
@@ -188662,7 +188735,7 @@ module Qt
     end
     
     def rotation_list() : Enumerable(Tuple(Float64, Float64))
-      Container_QList_QPair_qreal__qreal___.new(unwrap: Binding.bg_QGraphicsItemAnimation_rotationList_(self))
+      Container_QList_QPair_double__double___.new(unwrap: Binding.bg_QGraphicsItemAnimation_rotationList_(self))
     end
     
     def set_rotation_at(step : Float64, angle : Float64) : Void
@@ -188678,7 +188751,7 @@ module Qt
     end
     
     def translation_list() : Enumerable(Tuple(Float64, PointF))
-      Container_QList_QPair_qreal__QPointF___.new(unwrap: Binding.bg_QGraphicsItemAnimation_translationList_(self))
+      Container_QList_QPair_double__QPointF___.new(unwrap: Binding.bg_QGraphicsItemAnimation_translationList_(self))
     end
     
     def set_translation_at(step : Float64, dx : Float64, dy : Float64) : Void
@@ -188694,7 +188767,7 @@ module Qt
     end
     
     def scale_list() : Enumerable(Tuple(Float64, PointF))
-      Container_QList_QPair_qreal__QPointF___.new(unwrap: Binding.bg_QGraphicsItemAnimation_scaleList_(self))
+      Container_QList_QPair_double__QPointF___.new(unwrap: Binding.bg_QGraphicsItemAnimation_scaleList_(self))
     end
     
     def set_scale_at(step : Float64, sx : Float64, sy : Float64) : Void
@@ -188710,7 +188783,7 @@ module Qt
     end
     
     def shear_list() : Enumerable(Tuple(Float64, PointF))
-      Container_QList_QPair_qreal__QPointF___.new(unwrap: Binding.bg_QGraphicsItemAnimation_shearList_(self))
+      Container_QList_QPair_double__QPointF___.new(unwrap: Binding.bg_QGraphicsItemAnimation_shearList_(self))
     end
     
     def set_shear_at(step : Float64, sh : Float64, sv : Float64) : Void
@@ -189290,11 +189363,7 @@ module Qt
       Binding.bg_QGraphicsWidget_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsWidget_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsWidget_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -189348,6 +189417,31 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QGraphicsObject_advance_int", "advance", ["Int32"] of String},
+        {"bg_QGraphicsObject_contains_const_QPointF_R", "contains", ["PointF"] of String},
+        {"bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode", "collides_with_item", ["GraphicsItem", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode", "collides_with_path", ["PainterPath", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X", "is_obscured_by", ["GraphicsItem"] of String},
+        {"bg_QGraphicsObject_opaqueArea_", "opaque_area", [] of String},
+        {"bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X", "scene_event_filter", ["GraphicsItem", "Event"] of String},
+        {"bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X", "context_menu_event", ["GraphicsSceneContextMenuEvent"] of String},
+        {"bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X", "drag_enter_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X", "drag_leave_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X", "drag_move_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X", "drop_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X", "hover_enter_event", ["GraphicsSceneHoverEvent"] of String},
+        {"bg_QGraphicsObject_keyPressEvent_QKeyEvent_X", "key_press_event", ["KeyEvent"] of String},
+        {"bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X", "key_release_event", ["KeyEvent"] of String},
+        {"bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X", "mouse_press_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X", "mouse_move_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X", "mouse_release_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X", "mouse_double_click_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X", "wheel_event", ["GraphicsSceneWheelEvent"] of String},
+        {"bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X", "input_method_event", ["InputMethodEvent"] of String},
+        {"bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery", "input_method_query", ["InputMethodQuery"] of String},
+        {"bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension", "supports_extension", ["GraphicsItem::Extension"] of String},
+        {"bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R", "set_extension", ["GraphicsItem::Extension", "Variant"] of String},
+        {"bg_QGraphicsObject_extension_const_QVariant_R", "extension", ["Variant"] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -189409,6 +189503,31 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_advance_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_advance_int") %} Proc(Void*, Int32, Void).new{|_crystal_, phase| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).advance(phase) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_contains_const_QPointF_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_contains_const_QPointF_R") %} Proc(Void*, Binding::QPointF*, Bool).new{|_crystal_, point| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).contains(PointF.new(unwrap: point.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QGraphicsItem*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, other, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_item(GraphicsItem.bg_discover(other), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QPainterPath*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, path, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_path(PainterPath.bg_discover(path), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X") %} Proc(Void*, Binding::QGraphicsItem*, Bool).new{|_crystal_, item| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).is_obscured_by(GraphicsItem.bg_discover(item)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_opaqueArea_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_opaqueArea_") %} Proc(Void*, Binding::QPainterPath*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QPainterPath).null) { _crystal_.as(typeof(self)).opaque_area().to_unsafe } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X") %} Proc(Void*, Binding::QGraphicsItem*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).scene_event_filter(GraphicsItem.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X") %} Proc(Void*, Binding::QGraphicsSceneContextMenuEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).context_menu_event(GraphicsSceneContextMenuEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_enter_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_leave_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_move_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drop_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X") %} Proc(Void*, Binding::QGraphicsSceneHoverEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).hover_enter_event(GraphicsSceneHoverEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_keyPressEvent_QKeyEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_keyPressEvent_QKeyEvent_X") %} Proc(Void*, Binding::QKeyEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).key_press_event(KeyEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X") %} Proc(Void*, Binding::QKeyEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).key_release_event(KeyEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_press_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_move_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_release_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_double_click_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X") %} Proc(Void*, Binding::QGraphicsSceneWheelEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).wheel_event(GraphicsSceneWheelEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X") %} Proc(Void*, Binding::QInputMethodEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).input_method_event(InputMethodEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery") %} Proc(Void*, ::Qt::InputMethodQuery, Binding::CrystalVariant*).new{|_crystal_, query| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).input_method_query(query).to_unsafe)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Bool).new{|_crystal_, extension| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).supports_extension(extension) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Binding::CrystalVariant*, Void).new{|_crystal_, extension, variant| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_extension(extension, Qt::Variant.new(variant.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_extension_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Binding::CrystalVariant*).new{|_crystal_, variant| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).extension(Qt::Variant.new(variant.value)).to_unsafe)) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QGraphicsWidget_JUMPTABLE_BgJumptable_QGraphicsWidget_R(result, pointerof(jump_table))
     {% end %}
@@ -189465,6 +189584,31 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QGraphicsObject_advance_int", "advance", ["Int32"] of String},
+        {"bg_QGraphicsObject_contains_const_QPointF_R", "contains", ["PointF"] of String},
+        {"bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode", "collides_with_item", ["GraphicsItem", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode", "collides_with_path", ["PainterPath", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X", "is_obscured_by", ["GraphicsItem"] of String},
+        {"bg_QGraphicsObject_opaqueArea_", "opaque_area", [] of String},
+        {"bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X", "scene_event_filter", ["GraphicsItem", "Event"] of String},
+        {"bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X", "context_menu_event", ["GraphicsSceneContextMenuEvent"] of String},
+        {"bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X", "drag_enter_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X", "drag_leave_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X", "drag_move_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X", "drop_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X", "hover_enter_event", ["GraphicsSceneHoverEvent"] of String},
+        {"bg_QGraphicsObject_keyPressEvent_QKeyEvent_X", "key_press_event", ["KeyEvent"] of String},
+        {"bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X", "key_release_event", ["KeyEvent"] of String},
+        {"bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X", "mouse_press_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X", "mouse_move_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X", "mouse_release_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X", "mouse_double_click_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X", "wheel_event", ["GraphicsSceneWheelEvent"] of String},
+        {"bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X", "input_method_event", ["InputMethodEvent"] of String},
+        {"bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery", "input_method_query", ["InputMethodQuery"] of String},
+        {"bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension", "supports_extension", ["GraphicsItem::Extension"] of String},
+        {"bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R", "set_extension", ["GraphicsItem::Extension", "Variant"] of String},
+        {"bg_QGraphicsObject_extension_const_QVariant_R", "extension", ["Variant"] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -189526,6 +189670,31 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_advance_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_advance_int") %} Proc(Void*, Int32, Void).new{|_crystal_, phase| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).advance(phase) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_contains_const_QPointF_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_contains_const_QPointF_R") %} Proc(Void*, Binding::QPointF*, Bool).new{|_crystal_, point| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).contains(PointF.new(unwrap: point.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QGraphicsItem*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, other, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_item(GraphicsItem.bg_discover(other), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QPainterPath*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, path, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_path(PainterPath.bg_discover(path), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X") %} Proc(Void*, Binding::QGraphicsItem*, Bool).new{|_crystal_, item| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).is_obscured_by(GraphicsItem.bg_discover(item)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_opaqueArea_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_opaqueArea_") %} Proc(Void*, Binding::QPainterPath*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QPainterPath).null) { _crystal_.as(typeof(self)).opaque_area().to_unsafe } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X") %} Proc(Void*, Binding::QGraphicsItem*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).scene_event_filter(GraphicsItem.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X") %} Proc(Void*, Binding::QGraphicsSceneContextMenuEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).context_menu_event(GraphicsSceneContextMenuEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_enter_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_leave_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_move_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drop_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X") %} Proc(Void*, Binding::QGraphicsSceneHoverEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).hover_enter_event(GraphicsSceneHoverEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_keyPressEvent_QKeyEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_keyPressEvent_QKeyEvent_X") %} Proc(Void*, Binding::QKeyEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).key_press_event(KeyEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X") %} Proc(Void*, Binding::QKeyEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).key_release_event(KeyEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_press_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_move_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_release_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_double_click_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X") %} Proc(Void*, Binding::QGraphicsSceneWheelEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).wheel_event(GraphicsSceneWheelEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X") %} Proc(Void*, Binding::QInputMethodEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).input_method_event(InputMethodEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery") %} Proc(Void*, ::Qt::InputMethodQuery, Binding::CrystalVariant*).new{|_crystal_, query| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).input_method_query(query).to_unsafe)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Bool).new{|_crystal_, extension| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).supports_extension(extension) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Binding::CrystalVariant*, Void).new{|_crystal_, extension, variant| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_extension(extension, Qt::Variant.new(variant.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_extension_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Binding::CrystalVariant*).new{|_crystal_, variant| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).extension(Qt::Variant.new(variant.value)).to_unsafe)) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QGraphicsWidget_JUMPTABLE_BgJumptable_QGraphicsWidget_R(result, pointerof(jump_table))
     {% end %}
@@ -189724,8 +189893,16 @@ module Qt
       Binding.bg_QGraphicsWidget_releaseShortcut_int(self, id)
     end
     
+    def shortcut_enabled=(id : Int32) : Void
+      Binding.bg_QGraphicsWidget_setShortcutEnabled_int(self, id)
+    end
+    
     def set_shortcut_enabled(id : Int32, enabled : Bool = true) : Void
       Binding.bg_QGraphicsWidget_setShortcutEnabled_int_bool(self, id, enabled)
+    end
+    
+    def shortcut_auto_repeat=(id : Int32) : Void
+      Binding.bg_QGraphicsWidget_setShortcutAutoRepeat_int(self, id)
     end
     
     def set_shortcut_auto_repeat(id : Int32, enabled : Bool = true) : Void
@@ -189756,6 +189933,10 @@ module Qt
     
     def actions() : Enumerable(Action)
       Container_QList_QAction_X_.new(unwrap: Binding.bg_QGraphicsWidget_actions_(self))
+    end
+    
+    def attribute=(attribute : Widget::Attribute) : Void
+      Binding.bg_QGraphicsWidget_setAttribute_Qt__WidgetAttribute(self, attribute)
     end
     
     def set_attribute(attribute : Widget::Attribute, on : Bool = true) : Void
@@ -190196,6 +190377,31 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QGraphicsObject_advance_int", "advance", ["Int32"] of String},
+        {"bg_QGraphicsObject_contains_const_QPointF_R", "contains", ["PointF"] of String},
+        {"bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode", "collides_with_item", ["GraphicsItem", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode", "collides_with_path", ["PainterPath", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X", "is_obscured_by", ["GraphicsItem"] of String},
+        {"bg_QGraphicsObject_opaqueArea_", "opaque_area", [] of String},
+        {"bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X", "scene_event_filter", ["GraphicsItem", "Event"] of String},
+        {"bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X", "context_menu_event", ["GraphicsSceneContextMenuEvent"] of String},
+        {"bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X", "drag_enter_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X", "drag_leave_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X", "drag_move_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X", "drop_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X", "hover_enter_event", ["GraphicsSceneHoverEvent"] of String},
+        {"bg_QGraphicsObject_keyPressEvent_QKeyEvent_X", "key_press_event", ["KeyEvent"] of String},
+        {"bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X", "key_release_event", ["KeyEvent"] of String},
+        {"bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X", "mouse_press_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X", "mouse_move_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X", "mouse_release_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X", "mouse_double_click_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X", "wheel_event", ["GraphicsSceneWheelEvent"] of String},
+        {"bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X", "input_method_event", ["InputMethodEvent"] of String},
+        {"bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery", "input_method_query", ["InputMethodQuery"] of String},
+        {"bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension", "supports_extension", ["GraphicsItem::Extension"] of String},
+        {"bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R", "set_extension", ["GraphicsItem::Extension", "Variant"] of String},
+        {"bg_QGraphicsObject_extension_const_QVariant_R", "extension", ["Variant"] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -190257,6 +190463,31 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_advance_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_advance_int") %} Proc(Void*, Int32, Void).new{|_crystal_, phase| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).advance(phase) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_contains_const_QPointF_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_contains_const_QPointF_R") %} Proc(Void*, Binding::QPointF*, Bool).new{|_crystal_, point| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).contains(PointF.new(unwrap: point.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QGraphicsItem*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, other, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_item(GraphicsItem.bg_discover(other), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QPainterPath*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, path, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_path(PainterPath.bg_discover(path), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X") %} Proc(Void*, Binding::QGraphicsItem*, Bool).new{|_crystal_, item| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).is_obscured_by(GraphicsItem.bg_discover(item)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_opaqueArea_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_opaqueArea_") %} Proc(Void*, Binding::QPainterPath*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QPainterPath).null) { _crystal_.as(typeof(self)).opaque_area().to_unsafe } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X") %} Proc(Void*, Binding::QGraphicsItem*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).scene_event_filter(GraphicsItem.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X") %} Proc(Void*, Binding::QGraphicsSceneContextMenuEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).context_menu_event(GraphicsSceneContextMenuEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_enter_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_leave_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_move_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drop_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X") %} Proc(Void*, Binding::QGraphicsSceneHoverEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).hover_enter_event(GraphicsSceneHoverEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_keyPressEvent_QKeyEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_keyPressEvent_QKeyEvent_X") %} Proc(Void*, Binding::QKeyEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).key_press_event(KeyEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X") %} Proc(Void*, Binding::QKeyEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).key_release_event(KeyEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_press_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_move_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_release_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_double_click_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X") %} Proc(Void*, Binding::QGraphicsSceneWheelEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).wheel_event(GraphicsSceneWheelEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X") %} Proc(Void*, Binding::QInputMethodEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).input_method_event(InputMethodEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery") %} Proc(Void*, ::Qt::InputMethodQuery, Binding::CrystalVariant*).new{|_crystal_, query| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).input_method_query(query).to_unsafe)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Bool).new{|_crystal_, extension| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).supports_extension(extension) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Binding::CrystalVariant*, Void).new{|_crystal_, extension, variant| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_extension(extension, Qt::Variant.new(variant.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_extension_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Binding::CrystalVariant*).new{|_crystal_, variant| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).extension(Qt::Variant.new(variant.value)).to_unsafe)) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QGraphicsWidget_JUMPTABLE_BgJumptable_QGraphicsWidget_R(result, pointerof(jump_table))
     {% end %}
@@ -190313,6 +190544,31 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QGraphicsObject_advance_int", "advance", ["Int32"] of String},
+        {"bg_QGraphicsObject_contains_const_QPointF_R", "contains", ["PointF"] of String},
+        {"bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode", "collides_with_item", ["GraphicsItem", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode", "collides_with_path", ["PainterPath", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X", "is_obscured_by", ["GraphicsItem"] of String},
+        {"bg_QGraphicsObject_opaqueArea_", "opaque_area", [] of String},
+        {"bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X", "scene_event_filter", ["GraphicsItem", "Event"] of String},
+        {"bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X", "context_menu_event", ["GraphicsSceneContextMenuEvent"] of String},
+        {"bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X", "drag_enter_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X", "drag_leave_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X", "drag_move_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X", "drop_event", ["GraphicsSceneDragDropEvent"] of String},
+        {"bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X", "hover_enter_event", ["GraphicsSceneHoverEvent"] of String},
+        {"bg_QGraphicsObject_keyPressEvent_QKeyEvent_X", "key_press_event", ["KeyEvent"] of String},
+        {"bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X", "key_release_event", ["KeyEvent"] of String},
+        {"bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X", "mouse_press_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X", "mouse_move_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X", "mouse_release_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X", "mouse_double_click_event", ["GraphicsSceneMouseEvent"] of String},
+        {"bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X", "wheel_event", ["GraphicsSceneWheelEvent"] of String},
+        {"bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X", "input_method_event", ["InputMethodEvent"] of String},
+        {"bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery", "input_method_query", ["InputMethodQuery"] of String},
+        {"bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension", "supports_extension", ["GraphicsItem::Extension"] of String},
+        {"bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R", "set_extension", ["GraphicsItem::Extension", "Variant"] of String},
+        {"bg_QGraphicsObject_extension_const_QVariant_R", "extension", ["Variant"] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -190374,6 +190630,31 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_advance_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_advance_int") %} Proc(Void*, Int32, Void).new{|_crystal_, phase| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).advance(phase) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_contains_const_QPointF_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_contains_const_QPointF_R") %} Proc(Void*, Binding::QPointF*, Bool).new{|_crystal_, point| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).contains(PointF.new(unwrap: point.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QGraphicsItem*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, other, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_item(GraphicsItem.bg_discover(other), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QPainterPath*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, path, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_path(PainterPath.bg_discover(path), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X") %} Proc(Void*, Binding::QGraphicsItem*, Bool).new{|_crystal_, item| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).is_obscured_by(GraphicsItem.bg_discover(item)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_opaqueArea_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_opaqueArea_") %} Proc(Void*, Binding::QPainterPath*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QPainterPath).null) { _crystal_.as(typeof(self)).opaque_area().to_unsafe } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X") %} Proc(Void*, Binding::QGraphicsItem*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).scene_event_filter(GraphicsItem.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X") %} Proc(Void*, Binding::QGraphicsSceneContextMenuEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).context_menu_event(GraphicsSceneContextMenuEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_enter_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_leave_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drag_move_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X") %} Proc(Void*, Binding::QGraphicsSceneDragDropEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).drop_event(GraphicsSceneDragDropEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X") %} Proc(Void*, Binding::QGraphicsSceneHoverEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).hover_enter_event(GraphicsSceneHoverEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_keyPressEvent_QKeyEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_keyPressEvent_QKeyEvent_X") %} Proc(Void*, Binding::QKeyEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).key_press_event(KeyEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X") %} Proc(Void*, Binding::QKeyEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).key_release_event(KeyEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_press_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_move_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_release_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X") %} Proc(Void*, Binding::QGraphicsSceneMouseEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).mouse_double_click_event(GraphicsSceneMouseEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X") %} Proc(Void*, Binding::QGraphicsSceneWheelEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).wheel_event(GraphicsSceneWheelEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X") %} Proc(Void*, Binding::QInputMethodEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).input_method_event(InputMethodEvent.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery") %} Proc(Void*, ::Qt::InputMethodQuery, Binding::CrystalVariant*).new{|_crystal_, query| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).input_method_query(query).to_unsafe)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Bool).new{|_crystal_, extension| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).supports_extension(extension) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Binding::CrystalVariant*, Void).new{|_crystal_, extension, variant| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_extension(extension, Qt::Variant.new(variant.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_extension_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Binding::CrystalVariant*).new{|_crystal_, variant| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).extension(Qt::Variant.new(variant.value)).to_unsafe)) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QGraphicsWidget_JUMPTABLE_BgJumptable_QGraphicsWidget_R(result, pointerof(jump_table))
     {% end %}
@@ -190574,12 +190855,112 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      def advance(phase : Int32) : Void
+        Binding.bg_QGraphicsObject_advance_SUPER_int(@myself, phase)
+      end
+      
+      def contains(point : PointF) : Bool
+        Binding.bg_QGraphicsObject_contains_SUPER_const_QPointF_R(@myself, point)
+      end
+      
+      def collides_with_item(other : GraphicsItem, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+        Binding.bg_QGraphicsObject_collidesWithItem_SUPER_const_QGraphicsItem_X_Qt__ItemSelectionMode(@myself, (other.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), mode)
+      end
+      
+      def collides_with_path(path : PainterPath, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+        Binding.bg_QGraphicsObject_collidesWithPath_SUPER_const_QPainterPath_R_Qt__ItemSelectionMode(@myself, path, mode)
+      end
+      
+      def is_obscured_by(item : GraphicsItem) : Bool
+        Binding.bg_QGraphicsObject_isObscuredBy_SUPER_const_QGraphicsItem_X(@myself, (item.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null))
+      end
+      
+      def opaque_area() : PainterPath
+        PainterPath.new(unwrap: Binding.bg_QGraphicsObject_opaqueArea_SUPER_(@myself))
+      end
+      
+      protected def scene_event_filter(watched : GraphicsItem, event : Event) : Bool
+        Binding.bg_QGraphicsObject_sceneEventFilter_SUPER_QGraphicsItem_X_QEvent_X(@myself, (watched.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
+      end
+      
+      protected def context_menu_event(event : GraphicsSceneContextMenuEvent) : Void
+        Binding.bg_QGraphicsObject_contextMenuEvent_SUPER_QGraphicsSceneContextMenuEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneContextMenuEvent).null))
+      end
+      
+      protected def drag_enter_event(event : GraphicsSceneDragDropEvent) : Void
+        Binding.bg_QGraphicsObject_dragEnterEvent_SUPER_QGraphicsSceneDragDropEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+      end
+      
+      protected def drag_leave_event(event : GraphicsSceneDragDropEvent) : Void
+        Binding.bg_QGraphicsObject_dragLeaveEvent_SUPER_QGraphicsSceneDragDropEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+      end
+      
+      protected def drag_move_event(event : GraphicsSceneDragDropEvent) : Void
+        Binding.bg_QGraphicsObject_dragMoveEvent_SUPER_QGraphicsSceneDragDropEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+      end
+      
+      protected def drop_event(event : GraphicsSceneDragDropEvent) : Void
+        Binding.bg_QGraphicsObject_dropEvent_SUPER_QGraphicsSceneDragDropEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+      end
+      
+      protected def hover_enter_event(event : GraphicsSceneHoverEvent) : Void
+        Binding.bg_QGraphicsObject_hoverEnterEvent_SUPER_QGraphicsSceneHoverEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneHoverEvent).null))
+      end
+      
+      protected def key_press_event(event : KeyEvent) : Void
+        Binding.bg_QGraphicsObject_keyPressEvent_SUPER_QKeyEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QKeyEvent).null))
+      end
+      
+      protected def key_release_event(event : KeyEvent) : Void
+        Binding.bg_QGraphicsObject_keyReleaseEvent_SUPER_QKeyEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QKeyEvent).null))
+      end
+      
+      protected def mouse_press_event(event : GraphicsSceneMouseEvent) : Void
+        Binding.bg_QGraphicsObject_mousePressEvent_SUPER_QGraphicsSceneMouseEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+      end
+      
+      protected def mouse_move_event(event : GraphicsSceneMouseEvent) : Void
+        Binding.bg_QGraphicsObject_mouseMoveEvent_SUPER_QGraphicsSceneMouseEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+      end
+      
+      protected def mouse_release_event(event : GraphicsSceneMouseEvent) : Void
+        Binding.bg_QGraphicsObject_mouseReleaseEvent_SUPER_QGraphicsSceneMouseEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+      end
+      
+      protected def mouse_double_click_event(event : GraphicsSceneMouseEvent) : Void
+        Binding.bg_QGraphicsObject_mouseDoubleClickEvent_SUPER_QGraphicsSceneMouseEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+      end
+      
+      protected def wheel_event(event : GraphicsSceneWheelEvent) : Void
+        Binding.bg_QGraphicsObject_wheelEvent_SUPER_QGraphicsSceneWheelEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneWheelEvent).null))
+      end
+      
+      protected def input_method_event(event : InputMethodEvent) : Void
+        Binding.bg_QGraphicsObject_inputMethodEvent_SUPER_QInputMethodEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QInputMethodEvent).null))
+      end
+      
+      protected def input_method_query(query : InputMethodQuery) : Variant
+        Qt::Variant.new(Binding.bg_QGraphicsObject_inputMethodQuery_SUPER_Qt__InputMethodQuery(@myself, query))
+      end
+      
+      protected def supports_extension(extension : GraphicsItem::Extension) : Bool
+        Binding.bg_QGraphicsObject_supportsExtension_SUPER_QGraphicsItem__Extension(@myself, extension)
+      end
+      
+      protected def set_extension(extension : GraphicsItem::Extension, variant : Variant) : Void
+        Binding.bg_QGraphicsObject_setExtension_SUPER_QGraphicsItem__Extension_const_QVariant_R(@myself, extension, (variant.to_unsafe))
+      end
+      
+      protected def extension(variant : Variant) : Variant
+        Qt::Variant.new(Binding.bg_QGraphicsObject_extension_SUPER_const_QVariant_R(@myself, (variant.to_unsafe)))
+      end
+      
     end
     private def superclass
       Superclass.new(self)
     end
     def as_graphics_layout_item() : GraphicsLayoutItem
-      GraphicsLayoutItem.bg_discover(Binding.bg_QGraphicsWidget_AS_GraphicsLayoutItem_(self))
+      GraphicsLayoutItem.bg_discover(Binding.bg_QGraphicsWidget_AS_QGraphicsLayoutItem_(self))
     end
     
     @[BindgenWrapper]
@@ -190652,6 +191033,306 @@ module Qt
       {% end %}
     {% end %}
     Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
+    end
+    
+    @[BindgenWrapper]
+    def advance(phase : Int32) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:advance)
+          return _superclass_.advance(phase)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_advance_int(self, phase)
+    end
+    
+    @[BindgenWrapper]
+    def contains(point : PointF) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:contains)
+          return _superclass_.contains(point)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_contains_const_QPointF_R(self, point)
+    end
+    
+    @[BindgenWrapper]
+    def collides_with_item(other : GraphicsItem, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:collides_with_item)
+          return _superclass_.collides_with_item(other, mode)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode(self, (other.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), mode)
+    end
+    
+    @[BindgenWrapper]
+    def collides_with_path(path : PainterPath, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:collides_with_path)
+          return _superclass_.collides_with_path(path, mode)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode(self, path, mode)
+    end
+    
+    @[BindgenWrapper]
+    def is_obscured_by(item : GraphicsItem) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:is_obscured_by)
+          return _superclass_.is_obscured_by(item)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X(self, (item.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null))
+    end
+    
+    @[BindgenWrapper]
+    def opaque_area() : PainterPath
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:opaque_area)
+          return _superclass_.opaque_area()
+        end
+      {% end %}
+    {% end %}
+    PainterPath.new(unwrap: Binding.bg_QGraphicsObject_opaqueArea_(self))
+    end
+    
+    @[BindgenWrapper]
+    protected def scene_event_filter(watched : GraphicsItem, event : Event) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:scene_event_filter)
+          return _superclass_.scene_event_filter(watched, event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X(self, (watched.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def context_menu_event(event : GraphicsSceneContextMenuEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:context_menu_event)
+          return _superclass_.context_menu_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneContextMenuEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def drag_enter_event(event : GraphicsSceneDragDropEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:drag_enter_event)
+          return _superclass_.drag_enter_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def drag_leave_event(event : GraphicsSceneDragDropEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:drag_leave_event)
+          return _superclass_.drag_leave_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def drag_move_event(event : GraphicsSceneDragDropEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:drag_move_event)
+          return _superclass_.drag_move_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def drop_event(event : GraphicsSceneDragDropEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:drop_event)
+          return _superclass_.drop_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def hover_enter_event(event : GraphicsSceneHoverEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:hover_enter_event)
+          return _superclass_.hover_enter_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneHoverEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def key_press_event(event : KeyEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:key_press_event)
+          return _superclass_.key_press_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_keyPressEvent_QKeyEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QKeyEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def key_release_event(event : KeyEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:key_release_event)
+          return _superclass_.key_release_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QKeyEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def mouse_press_event(event : GraphicsSceneMouseEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:mouse_press_event)
+          return _superclass_.mouse_press_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def mouse_move_event(event : GraphicsSceneMouseEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:mouse_move_event)
+          return _superclass_.mouse_move_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def mouse_release_event(event : GraphicsSceneMouseEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:mouse_release_event)
+          return _superclass_.mouse_release_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def mouse_double_click_event(event : GraphicsSceneMouseEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:mouse_double_click_event)
+          return _superclass_.mouse_double_click_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def wheel_event(event : GraphicsSceneWheelEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:wheel_event)
+          return _superclass_.wheel_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneWheelEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def input_method_event(event : InputMethodEvent) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:input_method_event)
+          return _superclass_.input_method_event(event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QInputMethodEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def input_method_query(query : InputMethodQuery) : Variant
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:input_method_query)
+          return _superclass_.input_method_query(query)
+        end
+      {% end %}
+    {% end %}
+    Qt::Variant.new(Binding.bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery(self, query))
+    end
+    
+    @[BindgenWrapper]
+    protected def supports_extension(extension : GraphicsItem::Extension) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:supports_extension)
+          return _superclass_.supports_extension(extension)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension(self, extension)
+    end
+    
+    @[BindgenWrapper]
+    protected def set_extension(extension : GraphicsItem::Extension, variant : Variant) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:set_extension)
+          return _superclass_.set_extension(extension, variant)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R(self, extension, (variant.to_unsafe))
+    end
+    
+    @[BindgenWrapper]
+    protected def extension(variant : Variant) : Variant
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:extension)
+          return _superclass_.extension(variant)
+        end
+      {% end %}
+    {% end %}
+    Qt::Variant.new(Binding.bg_QGraphicsObject_extension_const_QVariant_R(self, (variant.to_unsafe)))
     end
     
     def size_policy=(policy : SizePolicy) : Void
@@ -190825,11 +191506,7 @@ module Qt
       Binding.bg_QGraphicsProxyWidget_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsProxyWidget_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsProxyWidget_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -190898,6 +191575,16 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QGraphicsObject_advance_int", "advance", ["Int32"] of String},
+        {"bg_QGraphicsObject_contains_const_QPointF_R", "contains", ["PointF"] of String},
+        {"bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode", "collides_with_item", ["GraphicsItem", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode", "collides_with_path", ["PainterPath", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X", "is_obscured_by", ["GraphicsItem"] of String},
+        {"bg_QGraphicsObject_opaqueArea_", "opaque_area", [] of String},
+        {"bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X", "scene_event_filter", ["GraphicsItem", "Event"] of String},
+        {"bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension", "supports_extension", ["GraphicsItem::Extension"] of String},
+        {"bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R", "set_extension", ["GraphicsItem::Extension", "Variant"] of String},
+        {"bg_QGraphicsObject_extension_const_QVariant_R", "extension", ["Variant"] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -190974,6 +191661,16 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_advance_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_advance_int") %} Proc(Void*, Int32, Void).new{|_crystal_, phase| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).advance(phase) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_contains_const_QPointF_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_contains_const_QPointF_R") %} Proc(Void*, Binding::QPointF*, Bool).new{|_crystal_, point| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).contains(PointF.new(unwrap: point.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QGraphicsItem*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, other, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_item(GraphicsItem.bg_discover(other), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QPainterPath*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, path, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_path(PainterPath.bg_discover(path), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X") %} Proc(Void*, Binding::QGraphicsItem*, Bool).new{|_crystal_, item| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).is_obscured_by(GraphicsItem.bg_discover(item)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_opaqueArea_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_opaqueArea_") %} Proc(Void*, Binding::QPainterPath*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QPainterPath).null) { _crystal_.as(typeof(self)).opaque_area().to_unsafe } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X") %} Proc(Void*, Binding::QGraphicsItem*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).scene_event_filter(GraphicsItem.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Bool).new{|_crystal_, extension| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).supports_extension(extension) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Binding::CrystalVariant*, Void).new{|_crystal_, extension, variant| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_extension(extension, Qt::Variant.new(variant.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_extension_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Binding::CrystalVariant*).new{|_crystal_, variant| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).extension(Qt::Variant.new(variant.value)).to_unsafe)) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QGraphicsProxyWidget_JUMPTABLE_BgJumptable_QGraphicsProxyWidget_R(result, pointerof(jump_table))
     {% end %}
@@ -191045,6 +191742,16 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QGraphicsObject_advance_int", "advance", ["Int32"] of String},
+        {"bg_QGraphicsObject_contains_const_QPointF_R", "contains", ["PointF"] of String},
+        {"bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode", "collides_with_item", ["GraphicsItem", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode", "collides_with_path", ["PainterPath", "ItemSelectionMode"] of String},
+        {"bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X", "is_obscured_by", ["GraphicsItem"] of String},
+        {"bg_QGraphicsObject_opaqueArea_", "opaque_area", [] of String},
+        {"bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X", "scene_event_filter", ["GraphicsItem", "Event"] of String},
+        {"bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension", "supports_extension", ["GraphicsItem::Extension"] of String},
+        {"bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R", "set_extension", ["GraphicsItem::Extension", "Variant"] of String},
+        {"bg_QGraphicsObject_extension_const_QVariant_R", "extension", ["Variant"] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -191121,6 +191828,16 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_advance_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_advance_int") %} Proc(Void*, Int32, Void).new{|_crystal_, phase| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).advance(phase) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_contains_const_QPointF_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_contains_const_QPointF_R") %} Proc(Void*, Binding::QPointF*, Bool).new{|_crystal_, point| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).contains(PointF.new(unwrap: point.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QGraphicsItem*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, other, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_item(GraphicsItem.bg_discover(other), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode") %} Proc(Void*, Binding::QPainterPath*, ::Qt::ItemSelectionMode, Bool).new{|_crystal_, path, mode| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).collides_with_path(PainterPath.bg_discover(path), mode) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X") %} Proc(Void*, Binding::QGraphicsItem*, Bool).new{|_crystal_, item| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).is_obscured_by(GraphicsItem.bg_discover(item)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_opaqueArea_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_opaqueArea_") %} Proc(Void*, Binding::QPainterPath*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QPainterPath).null) { _crystal_.as(typeof(self)).opaque_area().to_unsafe } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X") %} Proc(Void*, Binding::QGraphicsItem*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).scene_event_filter(GraphicsItem.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Bool).new{|_crystal_, extension| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).supports_extension(extension) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R") %} Proc(Void*, ::Qt::GraphicsItem::Extension, Binding::CrystalVariant*, Void).new{|_crystal_, extension, variant| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_extension(extension, Qt::Variant.new(variant.value)) } } {% else %} nil {% end %}),
+      bg_QGraphicsObject_extension_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QGraphicsObject_extension_const_QVariant_R") %} Proc(Void*, Binding::CrystalVariant*, Binding::CrystalVariant*).new{|_crystal_, variant| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).extension(Qt::Variant.new(variant.value)).to_unsafe)) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QGraphicsProxyWidget_JUMPTABLE_BgJumptable_QGraphicsProxyWidget_R(result, pointerof(jump_table))
     {% end %}
@@ -191781,6 +192498,46 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      def advance(phase : Int32) : Void
+        Binding.bg_QGraphicsObject_advance_SUPER_int(@myself, phase)
+      end
+      
+      def contains(point : PointF) : Bool
+        Binding.bg_QGraphicsObject_contains_SUPER_const_QPointF_R(@myself, point)
+      end
+      
+      def collides_with_item(other : GraphicsItem, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+        Binding.bg_QGraphicsObject_collidesWithItem_SUPER_const_QGraphicsItem_X_Qt__ItemSelectionMode(@myself, (other.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), mode)
+      end
+      
+      def collides_with_path(path : PainterPath, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+        Binding.bg_QGraphicsObject_collidesWithPath_SUPER_const_QPainterPath_R_Qt__ItemSelectionMode(@myself, path, mode)
+      end
+      
+      def is_obscured_by(item : GraphicsItem) : Bool
+        Binding.bg_QGraphicsObject_isObscuredBy_SUPER_const_QGraphicsItem_X(@myself, (item.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null))
+      end
+      
+      def opaque_area() : PainterPath
+        PainterPath.new(unwrap: Binding.bg_QGraphicsObject_opaqueArea_SUPER_(@myself))
+      end
+      
+      protected def scene_event_filter(watched : GraphicsItem, event : Event) : Bool
+        Binding.bg_QGraphicsObject_sceneEventFilter_SUPER_QGraphicsItem_X_QEvent_X(@myself, (watched.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
+      end
+      
+      protected def supports_extension(extension : GraphicsItem::Extension) : Bool
+        Binding.bg_QGraphicsObject_supportsExtension_SUPER_QGraphicsItem__Extension(@myself, extension)
+      end
+      
+      protected def set_extension(extension : GraphicsItem::Extension, variant : Variant) : Void
+        Binding.bg_QGraphicsObject_setExtension_SUPER_QGraphicsItem__Extension_const_QVariant_R(@myself, extension, (variant.to_unsafe))
+      end
+      
+      protected def extension(variant : Variant) : Variant
+        Qt::Variant.new(Binding.bg_QGraphicsObject_extension_SUPER_const_QVariant_R(@myself, (variant.to_unsafe)))
+      end
+      
     end
     private def superclass
       Superclass.new(self)
@@ -192042,6 +192799,126 @@ module Qt
     Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
     end
     
+    @[BindgenWrapper]
+    def advance(phase : Int32) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:advance)
+          return _superclass_.advance(phase)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_advance_int(self, phase)
+    end
+    
+    @[BindgenWrapper]
+    def contains(point : PointF) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:contains)
+          return _superclass_.contains(point)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_contains_const_QPointF_R(self, point)
+    end
+    
+    @[BindgenWrapper]
+    def collides_with_item(other : GraphicsItem, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:collides_with_item)
+          return _superclass_.collides_with_item(other, mode)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode(self, (other.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), mode)
+    end
+    
+    @[BindgenWrapper]
+    def collides_with_path(path : PainterPath, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:collides_with_path)
+          return _superclass_.collides_with_path(path, mode)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode(self, path, mode)
+    end
+    
+    @[BindgenWrapper]
+    def is_obscured_by(item : GraphicsItem) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:is_obscured_by)
+          return _superclass_.is_obscured_by(item)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X(self, (item.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null))
+    end
+    
+    @[BindgenWrapper]
+    def opaque_area() : PainterPath
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:opaque_area)
+          return _superclass_.opaque_area()
+        end
+      {% end %}
+    {% end %}
+    PainterPath.new(unwrap: Binding.bg_QGraphicsObject_opaqueArea_(self))
+    end
+    
+    @[BindgenWrapper]
+    protected def scene_event_filter(watched : GraphicsItem, event : Event) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:scene_event_filter)
+          return _superclass_.scene_event_filter(watched, event)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X(self, (watched.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
+    end
+    
+    @[BindgenWrapper]
+    protected def supports_extension(extension : GraphicsItem::Extension) : Bool
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:supports_extension)
+          return _superclass_.supports_extension(extension)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension(self, extension)
+    end
+    
+    @[BindgenWrapper]
+    protected def set_extension(extension : GraphicsItem::Extension, variant : Variant) : Void
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:set_extension)
+          return _superclass_.set_extension(extension, variant)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R(self, extension, (variant.to_unsafe))
+    end
+    
+    @[BindgenWrapper]
+    protected def extension(variant : Variant) : Variant
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:extension)
+          return _superclass_.extension(variant)
+        end
+      {% end %}
+    {% end %}
+    Qt::Variant.new(Binding.bg_QGraphicsObject_extension_const_QVariant_R(self, (variant.to_unsafe)))
+    end
+    
   end
   @[BindgenWrapper("QGraphicsScene")]
   class GraphicsScene < Object
@@ -192059,11 +192936,7 @@ module Qt
       Binding.bg_QGraphicsScene_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsScene_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsScene_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -192451,6 +193324,10 @@ module Qt
       Binding.bg_QGraphicsScene_setSelectionArea_const_QPainterPath_R_const_QTransform_R(self, path, device_transform)
     end
     
+    def selection_area=(path : PainterPath) : Void
+      Binding.bg_QGraphicsScene_setSelectionArea_const_QPainterPath_R(self, path)
+    end
+    
     def set_selection_area(path : PainterPath, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Void
       Binding.bg_QGraphicsScene_setSelectionArea_const_QPainterPath_R_Qt__ItemSelectionMode(self, path, mode)
     end
@@ -192606,6 +193483,10 @@ module Qt
     
     def focus_item() : GraphicsItem?
       Binding.bg_QGraphicsScene_focusItem_(self).try {|ptr| GraphicsItem.bg_discover(ptr) unless ptr.null?}
+    end
+    
+    def focus_item=(item : GraphicsItem) : Void
+      Binding.bg_QGraphicsScene_setFocusItem_QGraphicsItem_X(self, (item.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null))
     end
     
     def set_focus_item(item : GraphicsItem, focus_reason : FocusReason = FocusReason::OtherFocusReason) : Void
@@ -194013,11 +194894,7 @@ module Qt
       Binding.bg_QGraphicsTransform_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsTransform_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsTransform_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -194294,11 +195171,7 @@ module Qt
       Binding.bg_QGraphicsScale_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsScale_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsScale_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -194610,11 +195483,7 @@ module Qt
       Binding.bg_QGraphicsRotation_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsRotation_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsRotation_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -194902,11 +195771,7 @@ module Qt
       Binding.bg_QScrollArea_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QScrollArea_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QScrollArea_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -196071,11 +196936,7 @@ module Qt
       Binding.bg_QGraphicsView_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGraphicsView_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGraphicsView_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -196379,6 +197240,10 @@ module Qt
       Binding.bg_QGraphicsView_renderHints_(self)
     end
     
+    def render_hint=(hint : Painter::RenderHint) : Void
+      Binding.bg_QGraphicsView_setRenderHint_QPainter__RenderHint(self, hint)
+    end
+    
     def set_render_hint(hint : Painter::RenderHint, enabled : Bool = true) : Void
       Binding.bg_QGraphicsView_setRenderHint_QPainter__RenderHint_bool(self, hint, enabled)
     end
@@ -196421,6 +197286,10 @@ module Qt
     
     def optimization_flags() : GraphicsView::OptimizationFlags
       Binding.bg_QGraphicsView_optimizationFlags_(self)
+    end
+    
+    def optimization_flag=(flag : GraphicsView::OptimizationFlag) : Void
+      Binding.bg_QGraphicsView_setOptimizationFlag_QGraphicsView__OptimizationFlag(self, flag)
     end
     
     def set_optimization_flag(flag : GraphicsView::OptimizationFlag, enabled : Bool = true) : Void
@@ -196502,6 +197371,10 @@ module Qt
     
     def transformed?() : Bool
       Binding.bg_QGraphicsView_isTransformed_(self)
+    end
+    
+    def transform=(matrix : Transform) : Void
+      Binding.bg_QGraphicsView_setTransform_const_QTransform_R(self, matrix)
     end
     
     def set_transform(matrix : Transform, combine : Bool = false) : Void
@@ -197773,11 +198646,7 @@ module Qt
       Binding.bg_QGroupBox_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QGroupBox_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QGroupBox_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -198887,11 +199756,7 @@ module Qt
       Binding.bg_QHeaderView_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QHeaderView_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QHeaderView_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -201221,11 +202086,7 @@ module Qt
       Binding.bg_QLineEdit_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QLineEdit_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QLineEdit_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -202630,11 +203491,7 @@ module Qt
       Binding.bg_QInputDialog_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QInputDialog_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QInputDialog_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -202928,6 +203785,10 @@ module Qt
     
     def label_text() : String
       Qt::Converter::QString.unwrap(Binding.bg_QInputDialog_labelText_(self))
+    end
+    
+    def option=(option : InputDialog::Option) : Void
+      Binding.bg_QInputDialog_setOption_QInputDialog__InputDialogOption(self, option)
     end
     
     def set_option(option : InputDialog::Option, on : Bool = true) : Void
@@ -204101,11 +204962,7 @@ module Qt
       Binding.bg_QItemDelegate_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QItemDelegate_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QItemDelegate_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -204840,11 +205697,7 @@ module Qt
       Binding.bg_QKeySequenceEdit_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QKeySequenceEdit_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QKeySequenceEdit_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -206050,11 +206903,7 @@ module Qt
       Binding.bg_QLabel_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QLabel_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QLabel_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -207510,11 +208359,7 @@ module Qt
       Binding.bg_QLCDNumber_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QLCDNumber_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QLCDNumber_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -208659,11 +209504,7 @@ module Qt
       Binding.bg_QListView_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QListView_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QListView_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -211149,11 +211990,7 @@ module Qt
       Binding.bg_QListWidget_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QListWidget_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QListWidget_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -213153,11 +213990,7 @@ module Qt
       Binding.bg_QMainWindow_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QMainWindow_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QMainWindow_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -214483,11 +215316,7 @@ module Qt
       Binding.bg_QMdiArea_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QMdiArea_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QMdiArea_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -214692,6 +215521,10 @@ module Qt
     
     def activation_order=(order : MdiArea::WindowOrder) : Void
       Binding.bg_QMdiArea_setActivationOrder_QMdiArea__WindowOrder(self, order)
+    end
+    
+    def option=(option : MdiArea::AreaOption) : Void
+      Binding.bg_QMdiArea_setOption_QMdiArea__AreaOption(self, option)
     end
     
     def set_option(option : MdiArea::AreaOption, on : Bool = true) : Void
@@ -215634,11 +216467,7 @@ module Qt
       Binding.bg_QMdiSubWindow_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QMdiSubWindow_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QMdiSubWindow_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -215941,6 +216770,10 @@ module Qt
     
     def shaded?() : Bool
       Binding.bg_QMdiSubWindow_isShaded_(self)
+    end
+    
+    def option=(option : MdiSubWindow::Option) : Void
+      Binding.bg_QMdiSubWindow_setOption_QMdiSubWindow__SubWindowOption(self, option)
     end
     
     def set_option(option : MdiSubWindow::Option, on : Bool = true) : Void
@@ -216785,11 +217618,7 @@ module Qt
       Binding.bg_QMenu_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QMenu_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QMenu_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -218212,11 +219041,7 @@ module Qt
       Binding.bg_QMenuBar_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QMenuBar_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QMenuBar_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -218451,6 +219276,11 @@ module Qt
     
     def action_at(unnamed_arg_0 : Point) : Action?
       Binding.bg_QMenuBar_actionAt_const_QPoint_R(self, unnamed_arg_0).try {|ptr| Action.bg_discover(ptr) unless ptr.null?}
+    end
+    
+    def corner_widget=(w : Widget) : Void
+      BindgenHelper.keep_alive(w)
+    Binding.bg_QMenuBar_setCornerWidget_QWidget_X(self, (w.try(&.to_unsafe) || Pointer(Binding::QWidget).null))
     end
     
     def set_corner_widget(w : Widget, corner : Corner = Corner::TopRightCorner) : Void
@@ -219248,11 +220078,7 @@ module Qt
       Binding.bg_QMessageBox_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QMessageBox_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QMessageBox_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -221327,11 +222153,7 @@ module Qt
       Binding.bg_QTextEdit_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTextEdit_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTextEdit_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -223228,11 +224050,7 @@ module Qt
       Binding.bg_QPlainTextEdit_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QPlainTextEdit_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QPlainTextEdit_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -224996,11 +225814,7 @@ module Qt
       Binding.bg_QPlainTextDocumentLayout_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QPlainTextDocumentLayout_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QPlainTextDocumentLayout_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -225407,11 +226221,7 @@ module Qt
       Binding.bg_QProgressBar_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QProgressBar_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QProgressBar_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -226450,11 +227260,7 @@ module Qt
       Binding.bg_QProgressDialog_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QProgressDialog_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QProgressDialog_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -227985,11 +228791,7 @@ module Qt
       Binding.bg_QProxyStyle_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QProxyStyle_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QProxyStyle_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -228717,11 +229519,7 @@ module Qt
       Binding.bg_QRadioButton_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QRadioButton_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QRadioButton_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -229831,11 +230629,7 @@ module Qt
       Binding.bg_QScrollBar_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QScrollBar_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QScrollBar_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -231003,11 +231797,7 @@ module Qt
       Binding.bg_QScroller_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QScroller_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QScroller_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -231072,7 +231862,7 @@ module Qt
     end
     
     def snap_positions_x=(positions : Enumerable(Float64)) : Void
-      Binding.bg_QScroller_setSnapPositionsX_const_QList_qreal__R(self, BindgenHelper.wrap_container(Container_QList_qreal_, positions).to_unsafe)
+      Binding.bg_QScroller_setSnapPositionsX_const_QList_qreal__R(self, BindgenHelper.wrap_container(Container_QList_double_, positions).to_unsafe)
     end
     
     def set_snap_positions_x(first : Float64, interval : Float64) : Void
@@ -231080,7 +231870,7 @@ module Qt
     end
     
     def snap_positions_y=(positions : Enumerable(Float64)) : Void
-      Binding.bg_QScroller_setSnapPositionsY_const_QList_qreal__R(self, BindgenHelper.wrap_container(Container_QList_qreal_, positions).to_unsafe)
+      Binding.bg_QScroller_setSnapPositionsY_const_QList_qreal__R(self, BindgenHelper.wrap_container(Container_QList_double_, positions).to_unsafe)
     end
     
     def set_snap_positions_y(first : Float64, interval : Float64) : Void
@@ -231219,11 +232009,7 @@ module Qt
       Binding.bg_QShortcut_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QShortcut_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QShortcut_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -231275,103 +232061,7 @@ module Qt
     Binding.bg_BgInherit_QShortcut_SET_META_BindgenQtMetaObject(result, self.class.bg_meta_object)
     end
     
-    def initialize(key : KeySequence, parent : Widget)
-      result = Binding.bg_QShortcut__CONSTRUCT_const_QKeySequence_R_QWidget_X(key, (parent.try(&.to_unsafe) || Pointer(Binding::QWidget).null))
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    BindgenHelper.owned_by(self, parent)
-    {% begin %}
-    {%
-      methods = [] of Def
-      ([@type] + @type.ancestors).select(&.<(Shortcut)).map{|x| methods = methods + x.methods}
-      forwarded = [] of String
-      [
-        {"bg_QShortcut_event_QEvent_X", "event", ["Event"] of String},
-        {"bg_QObject_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "Event"] of String},
-        {"bg_QObject_timerEvent_QTimerEvent_X", "timer_event", ["TimerEvent"] of String},
-        {"bg_QObject_childEvent_QChildEvent_X", "child_event", ["ChildEvent"] of String},
-        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
-        {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
-        {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
-      ].each do |sig|
-        methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
-          args = m.splat_index ? m.args[0...m.splat_index] : m.args
-          ok = sig[2].size >= args.select { |a| a.default_value.is_a?(Nop) }.size && (m.splat_index || sig[2].size <= args.size)
-          sig[2].each_with_index do |name, i|
-            r = ok ? (i < args.size ? args[i] : m.args[m.splat_index]).restriction : nil
-            if r.is_a?(Path) || r.is_a?(Generic) || r.is_a?(Union)
-              r = r.resolve?
-              t = parse_type(name).resolve?
-              ok = false if r && t && !(t <= r) && !(r <= t)
-            end
-          end
-          forwarded << sig[0] if ok && !forwarded.includes?(sig[0])
-        end
-      end
-    %}
-    jump_table = Binding::BgJumptable_QShortcut.new(
-      bg_QShortcut_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QShortcut_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_timerEvent_QTimerEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_timerEvent_QTimerEvent_X") %} Proc(Void*, Binding::QTimerEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).timer_event(TimerEvent.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_childEvent_QChildEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_childEvent_QChildEvent_X") %} Proc(Void*, Binding::QChildEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).child_event(ChildEvent.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
-      bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
-    )
-    Binding.bg_BgInherit_QShortcut_JUMPTABLE_BgJumptable_QShortcut_R(result, pointerof(jump_table))
-    {% end %}
-    Binding.bg_BgInherit_QShortcut_SET_META_BindgenQtMetaObject(result, self.class.bg_meta_object)
-    end
-    
-    def initialize(key : KeySequence, parent : Widget, member : UInt8*)
-      result = Binding.bg_QShortcut__CONSTRUCT_const_QKeySequence_R_QWidget_X_const_char_X(key, (parent.try(&.to_unsafe) || Pointer(Binding::QWidget).null), member)
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    BindgenHelper.owned_by(self, parent)
-    {% begin %}
-    {%
-      methods = [] of Def
-      ([@type] + @type.ancestors).select(&.<(Shortcut)).map{|x| methods = methods + x.methods}
-      forwarded = [] of String
-      [
-        {"bg_QShortcut_event_QEvent_X", "event", ["Event"] of String},
-        {"bg_QObject_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "Event"] of String},
-        {"bg_QObject_timerEvent_QTimerEvent_X", "timer_event", ["TimerEvent"] of String},
-        {"bg_QObject_childEvent_QChildEvent_X", "child_event", ["ChildEvent"] of String},
-        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
-        {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
-        {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
-      ].each do |sig|
-        methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
-          args = m.splat_index ? m.args[0...m.splat_index] : m.args
-          ok = sig[2].size >= args.select { |a| a.default_value.is_a?(Nop) }.size && (m.splat_index || sig[2].size <= args.size)
-          sig[2].each_with_index do |name, i|
-            r = ok ? (i < args.size ? args[i] : m.args[m.splat_index]).restriction : nil
-            if r.is_a?(Path) || r.is_a?(Generic) || r.is_a?(Union)
-              r = r.resolve?
-              t = parse_type(name).resolve?
-              ok = false if r && t && !(t <= r) && !(r <= t)
-            end
-          end
-          forwarded << sig[0] if ok && !forwarded.includes?(sig[0])
-        end
-      end
-    %}
-    jump_table = Binding::BgJumptable_QShortcut.new(
-      bg_QShortcut_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QShortcut_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_timerEvent_QTimerEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_timerEvent_QTimerEvent_X") %} Proc(Void*, Binding::QTimerEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).timer_event(TimerEvent.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_childEvent_QChildEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_childEvent_QChildEvent_X") %} Proc(Void*, Binding::QChildEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).child_event(ChildEvent.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
-      bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
-    )
-    Binding.bg_BgInherit_QShortcut_JUMPTABLE_BgJumptable_QShortcut_R(result, pointerof(jump_table))
-    {% end %}
-    Binding.bg_BgInherit_QShortcut_SET_META_BindgenQtMetaObject(result, self.class.bg_meta_object)
-    end
-    
-    def initialize(key : KeySequence, parent : Widget, member : UInt8*, ambiguous_member : UInt8*, shortcut_context : ShortcutContext = ShortcutContext::WindowShortcut)
+    def initialize(key : KeySequence, parent : Widget, member : UInt8*? = nil, ambiguous_member : UInt8*? = nil, shortcut_context : ShortcutContext = ShortcutContext::WindowShortcut)
       result = Binding.bg_QShortcut__CONSTRUCT_const_QKeySequence_R_QWidget_X_const_char_X_const_char_X_Qt__ShortcutContext(key, (parent.try(&.to_unsafe) || Pointer(Binding::QWidget).null), member, ambiguous_member, shortcut_context)
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
@@ -231647,11 +232337,7 @@ module Qt
       Binding.bg_QSizeGrip_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSizeGrip_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSizeGrip_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -232569,11 +233255,7 @@ module Qt
       Binding.bg_QSpinBox_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSpinBox_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSpinBox_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -233722,11 +234404,7 @@ module Qt
       Binding.bg_QDoubleSpinBox_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QDoubleSpinBox_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QDoubleSpinBox_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -234875,11 +235553,7 @@ module Qt
       Binding.bg_QSplashScreen_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSplashScreen_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSplashScreen_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -236501,11 +237175,7 @@ module Qt
       Binding.bg_QSplitter_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSplitter_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSplitter_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -237695,11 +238365,7 @@ module Qt
       Binding.bg_QSplitterHandle_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSplitterHandle_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSplitterHandle_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -238641,11 +239307,7 @@ module Qt
       Binding.bg_QStackedLayout_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QStackedLayout_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QStackedLayout_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -238684,6 +239346,8 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QLayout_minimumHeightForWidth_int", "minimum_height_for_width", ["Int32"] of String},
+        {"bg_QLayout_spacerItem_", "spacer_item", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -238726,6 +239390,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QLayout_minimumHeightForWidth_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_minimumHeightForWidth_int") %} Proc(Void*, Int32, Int32).new{|_crystal_, unnamed_arg_0| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).minimum_height_for_width(unnamed_arg_0) } } {% else %} nil {% end %}),
+      bg_QLayout_spacerItem_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_spacerItem_") %} Proc(Void*, Binding::QSpacerItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QSpacerItem).null) { (_crystal_.as(typeof(self)).spacer_item().try(&.to_unsafe) || Pointer(Binding::QSpacerItem).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QStackedLayout_JUMPTABLE_BgJumptable_QStackedLayout_R(result, pointerof(jump_table))
     {% end %}
@@ -238768,6 +239434,8 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QLayout_minimumHeightForWidth_int", "minimum_height_for_width", ["Int32"] of String},
+        {"bg_QLayout_spacerItem_", "spacer_item", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -238810,6 +239478,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QLayout_minimumHeightForWidth_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_minimumHeightForWidth_int") %} Proc(Void*, Int32, Int32).new{|_crystal_, unnamed_arg_0| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).minimum_height_for_width(unnamed_arg_0) } } {% else %} nil {% end %}),
+      bg_QLayout_spacerItem_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_spacerItem_") %} Proc(Void*, Binding::QSpacerItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QSpacerItem).null) { (_crystal_.as(typeof(self)).spacer_item().try(&.to_unsafe) || Pointer(Binding::QSpacerItem).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QStackedLayout_JUMPTABLE_BgJumptable_QStackedLayout_R(result, pointerof(jump_table))
     {% end %}
@@ -238851,6 +239521,8 @@ module Qt
         {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
+        {"bg_QLayout_minimumHeightForWidth_int", "minimum_height_for_width", ["Int32"] of String},
+        {"bg_QLayout_spacerItem_", "spacer_item", [] of String},
       ].each do |sig|
         methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
           args = m.splat_index ? m.args[0...m.splat_index] : m.args
@@ -238893,6 +239565,8 @@ module Qt
       bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
+      bg_QLayout_minimumHeightForWidth_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_minimumHeightForWidth_int") %} Proc(Void*, Int32, Int32).new{|_crystal_, unnamed_arg_0| BindgenHelper.rescued(BindgenHelper.zero_value(Int32)) { _crystal_.as(typeof(self)).minimum_height_for_width(unnamed_arg_0) } } {% else %} nil {% end %}),
+      bg_QLayout_spacerItem_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QLayout_spacerItem_") %} Proc(Void*, Binding::QSpacerItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QSpacerItem).null) { (_crystal_.as(typeof(self)).spacer_item().try(&.to_unsafe) || Pointer(Binding::QSpacerItem).null) } } {% else %} nil {% end %}),
     )
     Binding.bg_BgInherit_QStackedLayout_JUMPTABLE_BgJumptable_QStackedLayout_R(result, pointerof(jump_table))
     {% end %}
@@ -239257,6 +239931,30 @@ module Qt
     Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
     end
     
+    @[BindgenWrapper]
+    def minimum_height_for_width(unnamed_arg_0 : Int32) : Int32
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:minimum_height_for_width)
+          return _superclass_.minimum_height_for_width(unnamed_arg_0)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_minimumHeightForWidth_int(self, unnamed_arg_0)
+    end
+    
+    @[BindgenWrapper]
+    def spacer_item() : SpacerItem?
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:spacer_item)
+          return _superclass_.spacer_item()
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QLayout_spacerItem_(self).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+    end
+    
     def to?(_type_ : T.class) forall T
       {% if T == StackedLayout %}
         self
@@ -239383,6 +240081,14 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      def minimum_height_for_width(unnamed_arg_0 : Int32) : Int32
+        Binding.bg_QLayout_minimumHeightForWidth_SUPER_int(@myself, unnamed_arg_0)
+      end
+      
+      def spacer_item() : SpacerItem?
+        Binding.bg_QLayout_spacerItem_SUPER_(@myself).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+      end
+      
     end
     private def superclass
       Superclass.new(self)
@@ -239416,11 +240122,7 @@ module Qt
       Binding.bg_QStackedWidget_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QStackedWidget_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QStackedWidget_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -240401,11 +241103,7 @@ module Qt
       Binding.bg_QStatusBar_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QStatusBar_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QStatusBar_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -241386,11 +242084,7 @@ module Qt
       Binding.bg_QStyledItemDelegate_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QStyledItemDelegate_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QStyledItemDelegate_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -241868,11 +242562,7 @@ module Qt
       Binding.bg_QSystemTrayIcon_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QSystemTrayIcon_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QSystemTrayIcon_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -242228,11 +242918,7 @@ module Qt
       Binding.bg_QTableView_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTableView_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTableView_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -244712,8 +245398,16 @@ module Qt
     Binding.bg_QTableWidgetItem_setData_int_const_QVariant_R(self, role, (value.to_unsafe))
     end
     
+    @[BindgenWrapper]
     def <(other : TableWidgetItem) : Bool
-      Binding.bg_QTableWidgetItem__OPERATOR_lt_const_QTableWidgetItem_R(self, other)
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:<)
+          return _superclass_.<(other)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QTableWidgetItem__OPERATOR_lt_const_QTableWidgetItem_R(self, other)
     end
     
     @[BindgenWrapper]
@@ -244778,6 +245472,10 @@ module Qt
         Binding.bg_QTableWidgetItem_setData_SUPER_int_const_QVariant_R(@myself, role, (value.to_unsafe))
       end
       
+      def <(other : TableWidgetItem) : Bool
+        Binding.bg_QTableWidgetItem__OPERATOR_lt_SUPER_const_QTableWidgetItem_R(@myself, other)
+      end
+      
       def read(in_ : DataStream) : Void
         Binding.bg_QTableWidgetItem_read_SUPER_QDataStream_R(@myself, in_)
       end
@@ -244807,11 +245505,7 @@ module Qt
       Binding.bg_QTableWidget_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTableWidget_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTableWidget_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -247165,11 +247859,7 @@ module Qt
       Binding.bg_QTextBrowser_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTextBrowser_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTextBrowser_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -248467,11 +249157,7 @@ module Qt
       Binding.bg_QToolBar_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QToolBar_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QToolBar_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -249722,11 +250408,7 @@ module Qt
       Binding.bg_QToolBox_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QToolBox_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QToolBox_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -250906,11 +251588,7 @@ module Qt
       Binding.bg_QToolButton_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QToolButton_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QToolButton_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -252023,11 +252701,7 @@ module Qt
       Binding.bg_QTreeView_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTreeView_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTreeView_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -254687,50 +255361,6 @@ module Qt
     {% end %}
     end
     
-    def initialize(other : TreeWidgetItem)
-      result = Binding.bg_QTreeWidgetItem__COPY_const_QTreeWidgetItem_R(other)
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    {% begin %}
-    {%
-      methods = [] of Def
-      ([@type] + @type.ancestors).select(&.<(TreeWidgetItem)).map{|x| methods = methods + x.methods}
-      forwarded = [] of String
-      [
-        {"bg_QTreeWidgetItem_clone_", "clone", [] of String},
-        {"bg_QTreeWidgetItem_data_int_int", "data", ["Int32", "Int32"] of String},
-        {"bg_QTreeWidgetItem_setData_int_int_const_QVariant_R", "set_data", ["Int32", "Int32", "Variant"] of String},
-        {"bg_QTreeWidgetItem__OPERATOR_lt_const_QTreeWidgetItem_R", "<", ["TreeWidgetItem"] of String},
-        {"bg_QTreeWidgetItem_read_QDataStream_R", "read", ["DataStream"] of String},
-        {"bg_QTreeWidgetItem_write_QDataStream_R", "write", ["DataStream"] of String},
-      ].each do |sig|
-        methods.select { |m| m.name.stringify == sig[1] && !m.annotation(BindgenWrapper) }.each do |m|
-          args = m.splat_index ? m.args[0...m.splat_index] : m.args
-          ok = sig[2].size >= args.select { |a| a.default_value.is_a?(Nop) }.size && (m.splat_index || sig[2].size <= args.size)
-          sig[2].each_with_index do |name, i|
-            r = ok ? (i < args.size ? args[i] : m.args[m.splat_index]).restriction : nil
-            if r.is_a?(Path) || r.is_a?(Generic) || r.is_a?(Union)
-              r = r.resolve?
-              t = parse_type(name).resolve?
-              ok = false if r && t && !(t <= r) && !(r <= t)
-            end
-          end
-          forwarded << sig[0] if ok && !forwarded.includes?(sig[0])
-        end
-      end
-    %}
-    jump_table = Binding::BgJumptable_QTreeWidgetItem.new(
-      bg_QTreeWidgetItem_clone_: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QTreeWidgetItem_clone_") %} Proc(Void*, Binding::QTreeWidgetItem*).new{|_crystal_| BindgenHelper.rescued(Pointer(Binding::QTreeWidgetItem).null) { (_crystal_.as(typeof(self)).clone().try(&.to_unsafe) || Pointer(Binding::QTreeWidgetItem).null) } } {% else %} nil {% end %}),
-      bg_QTreeWidgetItem_data_int_int: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QTreeWidgetItem_data_int_int") %} Proc(Void*, Int32, Int32, Binding::CrystalVariant*).new{|_crystal_, column, role| BindgenHelper.rescued(Pointer(Binding::CrystalVariant).malloc(1)) { Pointer(Binding::CrystalVariant).malloc(1, (_crystal_.as(typeof(self)).data(column, role).to_unsafe)) } } {% else %} nil {% end %}),
-      bg_QTreeWidgetItem_setData_int_int_const_QVariant_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QTreeWidgetItem_setData_int_int_const_QVariant_R") %} Proc(Void*, Int32, Int32, Binding::CrystalVariant*, Void).new{|_crystal_, column, role, value| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).set_data(column, role, Qt::Variant.new(value.value)) } } {% else %} nil {% end %}),
-      bg_QTreeWidgetItem__OPERATOR_lt_const_QTreeWidgetItem_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QTreeWidgetItem__OPERATOR_lt_const_QTreeWidgetItem_R") %} Proc(Void*, Binding::QTreeWidgetItem*, Bool).new{|_crystal_, other| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).<(TreeWidgetItem.bg_discover(other)) } } {% else %} nil {% end %}),
-      bg_QTreeWidgetItem_read_QDataStream_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QTreeWidgetItem_read_QDataStream_R") %} Proc(Void*, Binding::QDataStream*, Void).new{|_crystal_, in_| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).read(DataStream.bg_discover(in_)) } } {% else %} nil {% end %}),
-      bg_QTreeWidgetItem_write_QDataStream_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QTreeWidgetItem_write_QDataStream_R") %} Proc(Void*, Binding::QDataStream*, Void).new{|_crystal_, out_| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).write(DataStream.bg_discover(out_)) } } {% else %} nil {% end %}),
-    )
-    Binding.bg_BgInherit_QTreeWidgetItem_JUMPTABLE_BgJumptable_QTreeWidgetItem_R(result, pointerof(jump_table))
-    {% end %}
-    end
-    
     @[BindgenWrapper]
     def clone() : TreeWidgetItem?
       {% unless @type.annotation(BindgenWrapper) %}
@@ -254915,8 +255545,16 @@ module Qt
     Binding.bg_QTreeWidgetItem_setData_int_int_const_QVariant_R(self, column, role, (value.to_unsafe))
     end
     
+    @[BindgenWrapper]
     def <(other : TreeWidgetItem) : Bool
-      Binding.bg_QTreeWidgetItem__OPERATOR_lt_const_QTreeWidgetItem_R(self, other)
+      {% unless @type.annotation(BindgenWrapper) %}
+      {% if @type.has_method?("superclass") %}
+        if (_superclass_ = superclass).responds_to?(:<)
+          return _superclass_.<(other)
+        end
+      {% end %}
+    {% end %}
+    Binding.bg_QTreeWidgetItem__OPERATOR_lt_const_QTreeWidgetItem_R(self, other)
     end
     
     @[BindgenWrapper]
@@ -255055,6 +255693,10 @@ module Qt
         Binding.bg_QTreeWidgetItem_setData_SUPER_int_int_const_QVariant_R(@myself, column, role, (value.to_unsafe))
       end
       
+      def <(other : TreeWidgetItem) : Bool
+        Binding.bg_QTreeWidgetItem__OPERATOR_lt_SUPER_const_QTreeWidgetItem_R(@myself, other)
+      end
+      
       def read(in_ : DataStream) : Void
         Binding.bg_QTreeWidgetItem_read_SUPER_QDataStream_R(@myself, in_)
       end
@@ -255084,11 +255726,7 @@ module Qt
       Binding.bg_QTreeWidget_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QTreeWidget_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QTreeWidget_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -257155,11 +257793,7 @@ module Qt
       Binding.bg_QUndoGroup_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QUndoGroup_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QUndoGroup_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -257709,11 +258343,7 @@ module Qt
       Binding.bg_QUndoStack_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QUndoStack_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QUndoStack_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -258094,11 +258724,7 @@ module Qt
       Binding.bg_QUndoView_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QUndoView_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QUndoView_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -260295,11 +260921,7 @@ module Qt
       Binding.bg_QWidgetAction_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QWidgetAction_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QWidgetAction_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -260314,13 +260936,13 @@ module Qt
       ([@type] + @type.ancestors).select(&.<(WidgetAction)).map{|x| methods = methods + x.methods}
       forwarded = [] of String
       [
-        {"bg_QWidgetAction_event_QEvent_X", "event", ["Event"] of String},
-        {"bg_QWidgetAction_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "Event"] of String},
+        {"bg_QWidgetAction_event_QEvent_X", "event", ["::Qt::Event"] of String},
+        {"bg_QWidgetAction_eventFilter_QObject_X_QEvent_X", "event_filter", ["Object", "::Qt::Event"] of String},
         {"bg_QWidgetAction_createWidget_QWidget_X", "create_widget", ["Widget"] of String},
         {"bg_QWidgetAction_deleteWidget_QWidget_X", "delete_widget", ["Widget"] of String},
         {"bg_QObject_timerEvent_QTimerEvent_X", "timer_event", ["TimerEvent"] of String},
         {"bg_QObject_childEvent_QChildEvent_X", "child_event", ["ChildEvent"] of String},
-        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["Event"] of String},
+        {"bg_QObject_customEvent_QEvent_X", "custom_event", ["::Qt::Event"] of String},
         {"bg_QObject_connectNotify_const_QMetaMethod_R", "connect_notify", ["MetaMethod"] of String},
         {"bg_QObject_disconnectNotify_const_QMetaMethod_R", "disconnect_notify", ["MetaMethod"] of String},
       ].each do |sig|
@@ -260340,13 +260962,13 @@ module Qt
       end
     %}
     jump_table = Binding::BgJumptable_QWidgetAction.new(
-      bg_QWidgetAction_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QWidgetAction_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QWidgetAction_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QWidgetAction_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QWidgetAction_event_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QWidgetAction_event_QEvent_X") %} Proc(Void*, Binding::QEvent*, Bool).new{|_crystal_, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event(::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QWidgetAction_eventFilter_QObject_X_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QWidgetAction_eventFilter_QObject_X_QEvent_X") %} Proc(Void*, Binding::QObject*, Binding::QEvent*, Bool).new{|_crystal_, watched, event| BindgenHelper.rescued(BindgenHelper.zero_value(Bool)) { _crystal_.as(typeof(self)).event_filter(Object.bg_discover(watched), ::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QWidgetAction_createWidget_QWidget_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QWidgetAction_createWidget_QWidget_X") %} Proc(Void*, Binding::QWidget*, Binding::QWidget*).new{|_crystal_, parent| BindgenHelper.rescued(Pointer(Binding::QWidget).null) { (_crystal_.as(typeof(self)).create_widget(Widget.bg_discover(parent)).try(&.to_unsafe) || Pointer(Binding::QWidget).null) } } {% else %} nil {% end %}),
       bg_QWidgetAction_deleteWidget_QWidget_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QWidgetAction_deleteWidget_QWidget_X") %} Proc(Void*, Binding::QWidget*, Void).new{|_crystal_, widget| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).delete_widget(Widget.bg_discover(widget)) } } {% else %} nil {% end %}),
       bg_QObject_timerEvent_QTimerEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_timerEvent_QTimerEvent_X") %} Proc(Void*, Binding::QTimerEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).timer_event(TimerEvent.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_childEvent_QChildEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_childEvent_QChildEvent_X") %} Proc(Void*, Binding::QChildEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).child_event(ChildEvent.bg_discover(event)) } } {% else %} nil {% end %}),
-      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(Event.bg_discover(event)) } } {% else %} nil {% end %}),
+      bg_QObject_customEvent_QEvent_X: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_customEvent_QEvent_X") %} Proc(Void*, Binding::QEvent*, Void).new{|_crystal_, event| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).custom_event(::Qt::Event.bg_discover(event)) } } {% else %} nil {% end %}),
       bg_QObject_connectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_connectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).connect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
       bg_QObject_disconnectNotify_const_QMetaMethod_R: BindgenHelper.wrap_proc({% if forwarded.includes?("bg_QObject_disconnectNotify_const_QMetaMethod_R") %} Proc(Void*, Binding::QMetaMethod*, Void).new{|_crystal_, signal| BindgenHelper.rescued(nil) { _crystal_.as(typeof(self)).disconnect_notify(MetaMethod.bg_discover(signal)) } } {% else %} nil {% end %}),
     )
@@ -260373,7 +260995,7 @@ module Qt
     end
     
     @[BindgenWrapper]
-    protected def event(event : Event) : Bool
+    protected def event(event : ::Qt::Event) : Bool
       {% unless @type.annotation(BindgenWrapper) %}
       {% if @type.has_method?("superclass") %}
         if (_superclass_ = superclass).responds_to?(:event)
@@ -260385,7 +261007,7 @@ module Qt
     end
     
     @[BindgenWrapper]
-    protected def event_filter(watched : Object, event : Event) : Bool
+    protected def event_filter(watched : Object, event : ::Qt::Event) : Bool
       {% unless @type.annotation(BindgenWrapper) %}
       {% if @type.has_method?("superclass") %}
         if (_superclass_ = superclass).responds_to?(:event_filter)
@@ -260453,7 +261075,7 @@ module Qt
     end
     
     @[BindgenWrapper]
-    protected def custom_event(event : Event) : Void
+    protected def custom_event(event : ::Qt::Event) : Void
       {% unless @type.annotation(BindgenWrapper) %}
       {% if @type.has_method?("superclass") %}
         if (_superclass_ = superclass).responds_to?(:custom_event)
@@ -260511,11 +261133,11 @@ module Qt
     private class Superclass
       def initialize(@myself : WidgetAction)
       end
-      protected def event(event : Event) : Bool
+      protected def event(event : ::Qt::Event) : Bool
         Binding.bg_QWidgetAction_event_SUPER_QEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
       end
       
-      protected def event_filter(watched : Object, event : Event) : Bool
+      protected def event_filter(watched : Object, event : ::Qt::Event) : Bool
         Binding.bg_QWidgetAction_eventFilter_SUPER_QObject_X_QEvent_X(@myself, (watched.try(&.to_unsafe) || Pointer(Binding::QObject).null), (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
       end
       
@@ -260535,7 +261157,7 @@ module Qt
         Binding.bg_QObject_childEvent_SUPER_QChildEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QChildEvent).null))
       end
       
-      protected def custom_event(event : Event) : Void
+      protected def custom_event(event : ::Qt::Event) : Void
         Binding.bg_QObject_customEvent_SUPER_QEvent_X(@myself, (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
       end
       
@@ -260568,11 +261190,7 @@ module Qt
       Binding.bg_QWizard_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QWizard_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QWizard_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -260954,6 +261572,10 @@ module Qt
       Binding.bg_QWizard_wizardStyle_(self)
     end
     
+    def option=(option : Wizard::Option) : Void
+      Binding.bg_QWizard_setOption_QWizard__WizardOption(self, option)
+    end
+    
     def set_option(option : Wizard::Option, on : Bool = true) : Void
       Binding.bg_QWizard_setOption_QWizard__WizardOption_bool(self, option, on)
     end
@@ -261007,12 +261629,12 @@ module Qt
       Binding.bg_QWizard_subTitleFormat_(self)
     end
     
-    def set_pixmap(which : Wizard::Pixmap, pixmap : Pixmap) : Void
+    def set_pixmap(which : Wizard::Pixmap, pixmap : ::Qt::Pixmap) : Void
       Binding.bg_QWizard_setPixmap_QWizard__WizardPixmap_const_QPixmap_R(self, which, pixmap)
     end
     
-    def pixmap(which : Wizard::Pixmap) : Pixmap
-      Pixmap.new(unwrap: Binding.bg_QWizard_pixmap_QWizard__WizardPixmap(self, which))
+    def pixmap(which : Wizard::Pixmap) : ::Qt::Pixmap
+      ::Qt::Pixmap.new(unwrap: Binding.bg_QWizard_pixmap_QWizard__WizardPixmap(self, which))
     end
     
     def side_widget=(widget : Widget) : Void
@@ -262069,11 +262691,7 @@ module Qt
       Binding.bg_QWizardPage_qt_metacall_QMetaObject__Call_int_void_XX(self, unnamed_arg_0, unnamed_arg_1, unnamed_arg_2)
     end
     
-    def self.tr(s : UInt8*) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QWizardPage_tr_STATIC_const_char_X(s))
-    end
-    
-    def self.tr(s : UInt8*, c : UInt8*, n : Int32 = -1) : String
+    def self.tr(s : UInt8*, c : UInt8*? = nil, n : Int32 = -1) : String
       Qt::Converter::QString.unwrap(Binding.bg_QWizardPage_tr_STATIC_const_char_X_const_char_X_int(s, c, n))
     end
     
@@ -262335,17 +262953,7 @@ module Qt
       Qt::Variant.new(Binding.bg_QWizardPage_field_const_QString_R(self, Qt::Converter::QString.wrap(name)))
     end
     
-    protected def register_field(name : String, widget : Widget) : Void
-      BindgenHelper.keep_alive(widget)
-    Binding.bg_QWizardPage_registerField_const_QString_R_QWidget_X(self, Qt::Converter::QString.wrap(name), (widget.try(&.to_unsafe) || Pointer(Binding::QWidget).null))
-    end
-    
-    protected def register_field(name : String, widget : Widget, property : UInt8*) : Void
-      BindgenHelper.keep_alive(widget)
-    Binding.bg_QWizardPage_registerField_const_QString_R_QWidget_X_const_char_X(self, Qt::Converter::QString.wrap(name), (widget.try(&.to_unsafe) || Pointer(Binding::QWidget).null), property)
-    end
-    
-    protected def register_field(name : String, widget : Widget, property : UInt8*, changed_signal : UInt8*) : Void
+    protected def register_field(name : String, widget : Widget, property : UInt8*? = nil, changed_signal : UInt8*? = nil) : Void
       BindgenHelper.keep_alive(widget)
     Binding.bg_QWizardPage_registerField_const_QString_R_QWidget_X_const_char_X_const_char_X(self, Qt::Converter::QString.wrap(name), (widget.try(&.to_unsafe) || Pointer(Binding::QWidget).null), property, changed_signal)
     end
@@ -264822,6 +265430,26 @@ module Qt
       Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
     end
     
+    def has_height_for_width?() : Bool
+      Binding.bg_QLayout_hasHeightForWidth_(self)
+    end
+    
+    def height_for_width(width : Int32) : Int32
+      Binding.bg_QLayout_heightForWidth_int(self, width)
+    end
+    
+    def minimum_height_for_width(unnamed_arg_0 : Int32) : Int32
+      Binding.bg_QLayout_minimumHeightForWidth_int(self, unnamed_arg_0)
+    end
+    
+    def widget() : Widget?
+      Binding.bg_QLayout_widget_(self).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
+    end
+    
+    def spacer_item() : SpacerItem?
+      Binding.bg_QLayout_spacerItem_(self).try {|ptr| SpacerItem.bg_discover(ptr) unless ptr.null?}
+    end
+    
     def initialize(unwrap : Binding::QLayout*)
       result = unwrap
     @unwrap = result
@@ -264894,6 +265522,138 @@ module Qt
     
     protected def disconnect_notify(signal : MetaMethod) : Void
       Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
+    end
+    
+    def advance(phase : Int32) : Void
+      Binding.bg_QGraphicsObject_advance_int(self, phase)
+    end
+    
+    def shape() : PainterPath
+      PainterPath.new(unwrap: Binding.bg_QGraphicsObject_shape_(self))
+    end
+    
+    def contains(point : PointF) : Bool
+      Binding.bg_QGraphicsObject_contains_const_QPointF_R(self, point)
+    end
+    
+    def collides_with_item(other : GraphicsItem, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+      Binding.bg_QGraphicsObject_collidesWithItem_const_QGraphicsItem_X_Qt__ItemSelectionMode(self, (other.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), mode)
+    end
+    
+    def collides_with_path(path : PainterPath, mode : ItemSelectionMode = ItemSelectionMode::IntersectsItemShape) : Bool
+      Binding.bg_QGraphicsObject_collidesWithPath_const_QPainterPath_R_Qt__ItemSelectionMode(self, path, mode)
+    end
+    
+    def is_obscured_by(item : GraphicsItem) : Bool
+      Binding.bg_QGraphicsObject_isObscuredBy_const_QGraphicsItem_X(self, (item.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null))
+    end
+    
+    def opaque_area() : PainterPath
+      PainterPath.new(unwrap: Binding.bg_QGraphicsObject_opaqueArea_(self))
+    end
+    
+    def type() : Int32
+      Binding.bg_QGraphicsObject_type_(self)
+    end
+    
+    protected def scene_event_filter(watched : GraphicsItem, event : Event) : Bool
+      Binding.bg_QGraphicsObject_sceneEventFilter_QGraphicsItem_X_QEvent_X(self, (watched.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null), (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
+    end
+    
+    protected def scene_event(event : Event) : Bool
+      Binding.bg_QGraphicsObject_sceneEvent_QEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QEvent).null))
+    end
+    
+    protected def context_menu_event(event : GraphicsSceneContextMenuEvent) : Void
+      Binding.bg_QGraphicsObject_contextMenuEvent_QGraphicsSceneContextMenuEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneContextMenuEvent).null))
+    end
+    
+    protected def drag_enter_event(event : GraphicsSceneDragDropEvent) : Void
+      Binding.bg_QGraphicsObject_dragEnterEvent_QGraphicsSceneDragDropEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+    end
+    
+    protected def drag_leave_event(event : GraphicsSceneDragDropEvent) : Void
+      Binding.bg_QGraphicsObject_dragLeaveEvent_QGraphicsSceneDragDropEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+    end
+    
+    protected def drag_move_event(event : GraphicsSceneDragDropEvent) : Void
+      Binding.bg_QGraphicsObject_dragMoveEvent_QGraphicsSceneDragDropEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+    end
+    
+    protected def drop_event(event : GraphicsSceneDragDropEvent) : Void
+      Binding.bg_QGraphicsObject_dropEvent_QGraphicsSceneDragDropEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneDragDropEvent).null))
+    end
+    
+    protected def focus_in_event(event : FocusEvent) : Void
+      Binding.bg_QGraphicsObject_focusInEvent_QFocusEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QFocusEvent).null))
+    end
+    
+    protected def focus_out_event(event : FocusEvent) : Void
+      Binding.bg_QGraphicsObject_focusOutEvent_QFocusEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QFocusEvent).null))
+    end
+    
+    protected def hover_enter_event(event : GraphicsSceneHoverEvent) : Void
+      Binding.bg_QGraphicsObject_hoverEnterEvent_QGraphicsSceneHoverEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneHoverEvent).null))
+    end
+    
+    protected def hover_move_event(event : GraphicsSceneHoverEvent) : Void
+      Binding.bg_QGraphicsObject_hoverMoveEvent_QGraphicsSceneHoverEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneHoverEvent).null))
+    end
+    
+    protected def hover_leave_event(event : GraphicsSceneHoverEvent) : Void
+      Binding.bg_QGraphicsObject_hoverLeaveEvent_QGraphicsSceneHoverEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneHoverEvent).null))
+    end
+    
+    protected def key_press_event(event : KeyEvent) : Void
+      Binding.bg_QGraphicsObject_keyPressEvent_QKeyEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QKeyEvent).null))
+    end
+    
+    protected def key_release_event(event : KeyEvent) : Void
+      Binding.bg_QGraphicsObject_keyReleaseEvent_QKeyEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QKeyEvent).null))
+    end
+    
+    protected def mouse_press_event(event : GraphicsSceneMouseEvent) : Void
+      Binding.bg_QGraphicsObject_mousePressEvent_QGraphicsSceneMouseEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+    end
+    
+    protected def mouse_move_event(event : GraphicsSceneMouseEvent) : Void
+      Binding.bg_QGraphicsObject_mouseMoveEvent_QGraphicsSceneMouseEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+    end
+    
+    protected def mouse_release_event(event : GraphicsSceneMouseEvent) : Void
+      Binding.bg_QGraphicsObject_mouseReleaseEvent_QGraphicsSceneMouseEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+    end
+    
+    protected def mouse_double_click_event(event : GraphicsSceneMouseEvent) : Void
+      Binding.bg_QGraphicsObject_mouseDoubleClickEvent_QGraphicsSceneMouseEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneMouseEvent).null))
+    end
+    
+    protected def wheel_event(event : GraphicsSceneWheelEvent) : Void
+      Binding.bg_QGraphicsObject_wheelEvent_QGraphicsSceneWheelEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QGraphicsSceneWheelEvent).null))
+    end
+    
+    protected def input_method_event(event : InputMethodEvent) : Void
+      Binding.bg_QGraphicsObject_inputMethodEvent_QInputMethodEvent_X(self, (event.try(&.to_unsafe) || Pointer(Binding::QInputMethodEvent).null))
+    end
+    
+    protected def input_method_query(query : InputMethodQuery) : Variant
+      Qt::Variant.new(Binding.bg_QGraphicsObject_inputMethodQuery_Qt__InputMethodQuery(self, query))
+    end
+    
+    protected def item_change(change : GraphicsItem::Change, value : Variant) : Variant
+      Qt::Variant.new(Binding.bg_QGraphicsObject_itemChange_QGraphicsItem__GraphicsItemChange_const_QVariant_R(self, change, (value.to_unsafe)))
+    end
+    
+    protected def supports_extension(extension : GraphicsItem::Extension) : Bool
+      Binding.bg_QGraphicsObject_supportsExtension_QGraphicsItem__Extension(self, extension)
+    end
+    
+    protected def set_extension(extension : GraphicsItem::Extension, variant : Variant) : Void
+      Binding.bg_QGraphicsObject_setExtension_QGraphicsItem__Extension_const_QVariant_R(self, extension, (variant.to_unsafe))
+    end
+    
+    protected def extension(variant : Variant) : Variant
+      Qt::Variant.new(Binding.bg_QGraphicsObject_extension_const_QVariant_R(self, (variant.to_unsafe)))
     end
     
     def initialize(unwrap : Binding::QGraphicsObject*)
@@ -265271,6 +266031,9 @@ module Qt
   # Conversions between Crystal values and the `void **` argument vectors of
   # the meta-object system, for `signal`, `@[Slot]` and `qt_property`.
   module BindgenMeta
+    # The meta-objects of the instances of generic classes, by type id.
+    GENERIC_META_OBJECTS = {} of ::Int32 => ::Pointer(Void)
+  
     # The C++ type name of *type* in the meta-object tables: a string literal.
     # *type* is resolved, or absolute: a Crystal enum is named after *scope*,
     # the class's name.
@@ -265303,7 +266066,7 @@ module Qt
       {% elsif (t.name.stringify == "Qt::Char" || t.name.stringify == "Char") %}"QChar"
       {% elsif (t.name.stringify == "Qt::Variant" || t.name.stringify == "Variant") %}"QVariant"
       {% elsif t.name.stringify == "Time::Span" %}"std::chrono::milliseconds"
-      {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::Float64" || t.type_vars[0].name.stringify == "Float64") %}"QList<qreal>"
+      {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::Float64" || t.type_vars[0].name.stringify == "Float64") %}"QList<double>"
       {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::Bytes" || t.type_vars[0].name.stringify == "Bytes") %}"QList<QByteArray>"
       {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::FileInfo" || t.type_vars[0].name.stringify == "FileInfo") %}"QList<QFileInfo>"
       {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::ModelIndex" || t.type_vars[0].name.stringify == "ModelIndex") %}"QList<QModelIndex>"
@@ -265365,7 +266128,7 @@ module Qt
       {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::XmlStreamNotationDeclaration" || t.type_vars[0].name.stringify == "XmlStreamNotationDeclaration") %}"QVector<QXmlStreamNotationDeclaration>"
       {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::XmlStreamEntityDeclaration" || t.type_vars[0].name.stringify == "XmlStreamEntityDeclaration") %}"QVector<QXmlStreamEntityDeclaration>"
       {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::Point" || t.type_vars[0].name.stringify == "Point") %}"QVector<QPoint>"
-      {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::Float64" || t.type_vars[0].name.stringify == "Float64") %}"QVector<qreal>"
+      {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::Float64" || t.type_vars[0].name.stringify == "Float64") %}"QVector<double>"
       {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::TextLength" || t.type_vars[0].name.stringify == "TextLength") %}"QVector<QTextLength>"
       {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::UInt32" || t.type_vars[0].name.stringify == "UInt32") %}"QVector<quint32>"
       {% elsif (t.name(generic_args: false).stringify == "Array" || t.name(generic_args: false).stringify == "Enumerable") && t.type_vars.size == 1 && (t.type_vars[0].name.stringify == "Qt::TextLayoutFormatRange" || t.type_vars[0].name.stringify == "TextLayoutFormatRange") %}"QVector<QTextLayout::FormatRange>"
@@ -265447,9 +266210,9 @@ module Qt
       {% elsif T.name.stringify == "Time::Span" %}
         ::Qt::Binding.bg_qt_meta_from_std__chrono__milliseconds(slot)
       {% elsif (T.name(generic_args: false).stringify == "Array" || T.name(generic_args: false).stringify == "Enumerable") && T.type_vars.size == 1 && (T.type_vars[0].name.stringify == "Qt::Float64" || T.type_vars[0].name.stringify == "Float64") %}
-        bg_pointer = Binding.bindgen_qt_copy_value("QList<qreal>".to_unsafe, slot)
-        raise "Qt can't copy a QList<qreal>: the type isn't registered with QMetaType" if bg_pointer.null?
-        bg_container = ::Qt::BindgenMeta.discover(::Qt::Container_QList_qreal_, bg_pointer)
+        bg_pointer = Binding.bindgen_qt_copy_value("QList<double>".to_unsafe, slot)
+        raise "Qt can't copy a QList<double>: the type isn't registered with QMetaType" if bg_pointer.null?
+        bg_container = ::Qt::BindgenMeta.discover(::Qt::Container_QList_double_, bg_pointer)
         {% if T.name(generic_args: false).stringify == "Array" %}bg_container.to_a{% else %}bg_container{% end %}
       {% elsif (T.name(generic_args: false).stringify == "Array" || T.name(generic_args: false).stringify == "Enumerable") && T.type_vars.size == 1 && (T.type_vars[0].name.stringify == "Qt::Bytes" || T.type_vars[0].name.stringify == "Bytes") %}
         bg_pointer = Binding.bindgen_qt_copy_value("QList<QByteArray>".to_unsafe, slot)
@@ -265757,9 +266520,9 @@ module Qt
         bg_container = ::Qt::BindgenMeta.discover(::Qt::Container_QVector_QPoint_, bg_pointer)
         {% if T.name(generic_args: false).stringify == "Array" %}bg_container.to_a{% else %}bg_container{% end %}
       {% elsif (T.name(generic_args: false).stringify == "Array" || T.name(generic_args: false).stringify == "Enumerable") && T.type_vars.size == 1 && (T.type_vars[0].name.stringify == "Qt::Float64" || T.type_vars[0].name.stringify == "Float64") %}
-        bg_pointer = Binding.bindgen_qt_copy_value("QVector<qreal>".to_unsafe, slot)
-        raise "Qt can't copy a QVector<qreal>: the type isn't registered with QMetaType" if bg_pointer.null?
-        bg_container = ::Qt::BindgenMeta.discover(::Qt::Container_QVector_qreal_, bg_pointer)
+        bg_pointer = Binding.bindgen_qt_copy_value("QVector<double>".to_unsafe, slot)
+        raise "Qt can't copy a QVector<double>: the type isn't registered with QMetaType" if bg_pointer.null?
+        bg_container = ::Qt::BindgenMeta.discover(::Qt::Container_QVector_double_, bg_pointer)
         {% if T.name(generic_args: false).stringify == "Array" %}bg_container.to_a{% else %}bg_container{% end %}
       {% elsif (T.name(generic_args: false).stringify == "Array" || T.name(generic_args: false).stringify == "Enumerable") && T.type_vars.size == 1 && (T.type_vars[0].name.stringify == "Qt::TextLength" || T.type_vars[0].name.stringify == "TextLength") %}
         bg_pointer = Binding.bindgen_qt_copy_value("QVector<QTextLength>".to_unsafe, slot)
@@ -265876,9 +266639,9 @@ module Qt
       {% elsif T.name.stringify == "Time::Span" %}
         ::Qt::Binding.bg_qt_meta_to_std__chrono__milliseconds(slot, value)
       {% elsif (T.name(generic_args: false).stringify == "Array" || T.name(generic_args: false).stringify == "Enumerable") && T.type_vars.size == 1 && (T.type_vars[0].name.stringify == "Qt::Float64" || T.type_vars[0].name.stringify == "Float64") %}
-        bg_container = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QList_qreal_, value)
-        unless Binding.bindgen_qt_set_value(slot, "QList<qreal>".to_unsafe, bg_container.to_unsafe.as(Void*))
-          raise "Qt can't copy a QList<qreal>: the type isn't registered with QMetaType"
+        bg_container = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QList_double_, value)
+        unless Binding.bindgen_qt_set_value(slot, "QList<double>".to_unsafe, bg_container.to_unsafe.as(Void*))
+          raise "Qt can't copy a QList<double>: the type isn't registered with QMetaType"
         end
       {% elsif (T.name(generic_args: false).stringify == "Array" || T.name(generic_args: false).stringify == "Enumerable") && T.type_vars.size == 1 && (T.type_vars[0].name.stringify == "Qt::Bytes" || T.type_vars[0].name.stringify == "Bytes") %}
         bg_container = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QList_QByteArray_, value)
@@ -266186,9 +266949,9 @@ module Qt
           raise "Qt can't copy a QVector<QPoint>: the type isn't registered with QMetaType"
         end
       {% elsif (T.name(generic_args: false).stringify == "Array" || T.name(generic_args: false).stringify == "Enumerable") && T.type_vars.size == 1 && (T.type_vars[0].name.stringify == "Qt::Float64" || T.type_vars[0].name.stringify == "Float64") %}
-        bg_container = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QVector_qreal_, value)
-        unless Binding.bindgen_qt_set_value(slot, "QVector<qreal>".to_unsafe, bg_container.to_unsafe.as(Void*))
-          raise "Qt can't copy a QVector<qreal>: the type isn't registered with QMetaType"
+        bg_container = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QVector_double_, value)
+        unless Binding.bindgen_qt_set_value(slot, "QVector<double>".to_unsafe, bg_container.to_unsafe.as(Void*))
+          raise "Qt can't copy a QVector<double>: the type isn't registered with QMetaType"
         end
       {% elsif (T.name(generic_args: false).stringify == "Array" || T.name(generic_args: false).stringify == "Enumerable") && T.type_vars.size == 1 && (T.type_vars[0].name.stringify == "Qt::TextLength" || T.type_vars[0].name.stringify == "TextLength") %}
         bg_container = ::Qt::BindgenHelper.wrap_container(::Qt::Container_QVector_QTextLength_, value)
@@ -267935,7 +268698,7 @@ module Qt
   module QList(T)
     macro of(*type_args)
       {% types = type_args.map(&.resolve) %}
-      {% if types == {Float64} %} {{ Container_QList_qreal_ }}
+      {% if types == {Float64} %} {{ Container_QList_double_ }}
       {% elsif types == {Bytes} %} {{ Container_QList_QByteArray_ }}
       {% elsif types == {FileInfo} %} {{ Container_QList_QFileInfo_ }}
       {% elsif types == {ModelIndex} %} {{ Container_QList_QModelIndex_ }}
@@ -267976,8 +268739,8 @@ module Qt
       {% elsif types == {Gesture} %} {{ Container_QList_QGesture_X_ }}
       {% elsif types == {GraphicsItem} %} {{ Container_QList_QGraphicsItem_X_ }}
       {% elsif types == {GraphicsTransform} %} {{ Container_QList_QGraphicsTransform_X_ }}
-      {% elsif types == {QPair(Float64, PointF)} %} {{ Container_QList_QPair_qreal__QPointF___ }}
-      {% elsif types == {QPair(Float64, Float64)} %} {{ Container_QList_QPair_qreal__qreal___ }}
+      {% elsif types == {QPair(Float64, PointF)} %} {{ Container_QList_QPair_double__QPointF___ }}
+      {% elsif types == {QPair(Float64, Float64)} %} {{ Container_QList_QPair_double__double___ }}
       {% elsif types == {GraphicsView} %} {{ Container_QList_QGraphicsView_X_ }}
       {% elsif types == {RectF} %} {{ Container_QList_QRectF_ }}
       {% elsif types == {ListWidgetItem} %} {{ Container_QList_QListWidgetItem_X_ }}
@@ -268009,7 +268772,7 @@ module Qt
       {% elsif types == {XmlStreamEntityDeclaration} %} {{ Container_QVector_QXmlStreamEntityDeclaration_ }}
       {% elsif types == {Point} %} {{ Container_QVector_QPoint_ }}
       {% elsif types == {QPair(Float64, Color)} %} {{ Container_QVector_QPair_double__QColor___ }}
-      {% elsif types == {Float64} %} {{ Container_QVector_qreal_ }}
+      {% elsif types == {Float64} %} {{ Container_QVector_double_ }}
       {% elsif types == {TextLength} %} {{ Container_QVector_QTextLength_ }}
       {% elsif types == {TextLayoutFormatRange} %} {{ Container_QVector_QTextLayout__FormatRange_ }}
       {% elsif types == {TextFormat} %} {{ Container_QVector_QTextFormat_ }}
@@ -268031,8 +268794,8 @@ module Qt
       {% elsif types == {String, String} %} {{ Container_QPair_QString__QString_ }}
       {% elsif types == {Float64, Color} %} {{ Container_QPair_double__QColor_ }}
       {% elsif types == {Int32, Int32} %} {{ Container_QPair_int__int_ }}
-      {% elsif types == {Float64, PointF} %} {{ Container_QPair_qreal__QPointF_ }}
-      {% elsif types == {Float64, Float64} %} {{ Container_QPair_qreal__qreal_ }}
+      {% elsif types == {Float64, PointF} %} {{ Container_QPair_double__QPointF_ }}
+      {% elsif types == {Float64, Float64} %} {{ Container_QPair_double__double_ }}
       {% else %} {% raise "QPair(#{types.splat}) has not been instantiated" %}
       {% end %}
     end
@@ -268311,124 +269074,124 @@ module Qt
     end
     
   end
-  @[BindgenWrapper("Container_QPair_qreal__QPointF_")]
-  class Container_QPair_qreal__QPointF_
+  @[BindgenWrapper("Container_QPair_double__QPointF_")]
+  class Container_QPair_double__QPointF_
     include BindgenHelper::PairContainer(Float64, PointF)
     include QPair(Float64, PointF)
     include BindgenHelper::Wrapper
     
-    @unwrap : Binding::ContainerQPairQrealQPointF*
+    @unwrap : Binding::ContainerQPairDoubleQPointF*
     
     def initialize()
-      result = Binding.bg_Container_QPair_qreal__QPointF___CONSTRUCT_()
+      result = Binding.bg_Container_QPair_double__QPointF___CONSTRUCT_()
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
     end
     
-    def self.unsafe_first(pair : Container_QPair_qreal__QPointF_) : Float64
-      Binding.bg____Container_QPair_qreal__QPointF__first_Container_QPair_qreal__QPointF__R(pair)
+    def self.unsafe_first(pair : Container_QPair_double__QPointF_) : Float64
+      Binding.bg____Container_QPair_double__QPointF__first_Container_QPair_double__QPointF__R(pair)
     end
     
-    def self.unsafe_second(pair : Container_QPair_qreal__QPointF_) : PointF
-      PointF.new(unwrap: Binding.bg____Container_QPair_qreal__QPointF__second_Container_QPair_qreal__QPointF__R(pair))
+    def self.unsafe_second(pair : Container_QPair_double__QPointF_) : PointF
+      PointF.new(unwrap: Binding.bg____Container_QPair_double__QPointF__second_Container_QPair_double__QPointF__R(pair))
     end
     
-    def self.unsafe_set(pair : Container_QPair_qreal__QPointF_, first : Float64, second : PointF) : Void
-      Binding.bg____Container_QPair_qreal__QPointF__set_Container_QPair_qreal__QPointF__R_qreal_QPointF(pair, first, second)
+    def self.unsafe_set(pair : Container_QPair_double__QPointF_, first : Float64, second : PointF) : Void
+      Binding.bg____Container_QPair_double__QPointF__set_Container_QPair_double__QPointF__R_double_QPointF(pair, first, second)
     end
     
     # Wraps the object at *unwrap*: in the Crystal object which constructed
     # it, or in the wrapper class of its dynamic type, see `#to?`.
-    def self.bg_discover(unwrap : Binding::ContainerQPairQrealQPointF*) : Container_QPair_qreal__QPointF_
-      BindgenHelper.crystal_object(unwrap, Container_QPair_qreal__QPointF_) || Container_QPair_qreal__QPointF_.new(unwrap: unwrap)
+    def self.bg_discover(unwrap : Binding::ContainerQPairDoubleQPointF*) : Container_QPair_double__QPointF_
+      BindgenHelper.crystal_object(unwrap, Container_QPair_double__QPointF_) || Container_QPair_double__QPointF_.new(unwrap: unwrap)
     end
     
     def to_unsafe
       @unwrap
     end
-    def initialize(unwrap : Binding::ContainerQPairQrealQPointF*)
+    def initialize(unwrap : Binding::ContainerQPairDoubleQPointF*)
       result = unwrap
     @unwrap = result
     end
     
   end
-  @[BindgenWrapper("Container_QPair_qreal__qreal_")]
-  class Container_QPair_qreal__qreal_
+  @[BindgenWrapper("Container_QPair_double__double_")]
+  class Container_QPair_double__double_
     include BindgenHelper::PairContainer(Float64, Float64)
     include QPair(Float64, Float64)
     include BindgenHelper::Wrapper
     
-    @unwrap : Binding::ContainerQPairQrealQreal*
+    @unwrap : Binding::ContainerQPairDoubleDouble*
     
     def initialize()
-      result = Binding.bg_Container_QPair_qreal__qreal___CONSTRUCT_()
+      result = Binding.bg_Container_QPair_double__double___CONSTRUCT_()
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
     end
     
-    def self.unsafe_first(pair : Container_QPair_qreal__qreal_) : Float64
-      Binding.bg____Container_QPair_qreal__qreal__first_Container_QPair_qreal__qreal__R(pair)
+    def self.unsafe_first(pair : Container_QPair_double__double_) : Float64
+      Binding.bg____Container_QPair_double__double__first_Container_QPair_double__double__R(pair)
     end
     
-    def self.unsafe_second(pair : Container_QPair_qreal__qreal_) : Float64
-      Binding.bg____Container_QPair_qreal__qreal__second_Container_QPair_qreal__qreal__R(pair)
+    def self.unsafe_second(pair : Container_QPair_double__double_) : Float64
+      Binding.bg____Container_QPair_double__double__second_Container_QPair_double__double__R(pair)
     end
     
-    def self.unsafe_set(pair : Container_QPair_qreal__qreal_, first : Float64, second : Float64) : Void
-      Binding.bg____Container_QPair_qreal__qreal__set_Container_QPair_qreal__qreal__R_qreal_qreal(pair, first, second)
+    def self.unsafe_set(pair : Container_QPair_double__double_, first : Float64, second : Float64) : Void
+      Binding.bg____Container_QPair_double__double__set_Container_QPair_double__double__R_double_double(pair, first, second)
     end
     
     # Wraps the object at *unwrap*: in the Crystal object which constructed
     # it, or in the wrapper class of its dynamic type, see `#to?`.
-    def self.bg_discover(unwrap : Binding::ContainerQPairQrealQreal*) : Container_QPair_qreal__qreal_
-      BindgenHelper.crystal_object(unwrap, Container_QPair_qreal__qreal_) || Container_QPair_qreal__qreal_.new(unwrap: unwrap)
+    def self.bg_discover(unwrap : Binding::ContainerQPairDoubleDouble*) : Container_QPair_double__double_
+      BindgenHelper.crystal_object(unwrap, Container_QPair_double__double_) || Container_QPair_double__double_.new(unwrap: unwrap)
     end
     
     def to_unsafe
       @unwrap
     end
-    def initialize(unwrap : Binding::ContainerQPairQrealQreal*)
+    def initialize(unwrap : Binding::ContainerQPairDoubleDouble*)
       result = unwrap
     @unwrap = result
     end
     
   end
-  @[BindgenWrapper("Container_QList_qreal_")]
-  class Container_QList_qreal_
+  @[BindgenWrapper("Container_QList_double_")]
+  class Container_QList_double_
     include BindgenHelper::SequentialContainer(Float64)
     include QList(Float64)
     include BindgenHelper::Wrapper
     
-    @unwrap : Binding::ContainerQListQreal*
+    @unwrap : Binding::ContainerQListDouble*
     
     def initialize()
-      result = Binding.bg_Container_QList_qreal___CONSTRUCT_()
+      result = Binding.bg_Container_QList_double___CONSTRUCT_()
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
     end
     
     def unsafe_at(index : Int32) : Float64
-      Binding.bg_Container_QList_qreal__at_int(self, index)
+      Binding.bg_Container_QList_double__at_int(self, index)
     end
     
     def push(value : Float64) : Void
-      Binding.bg_Container_QList_qreal__push_back_qreal(self, value)
+      Binding.bg_Container_QList_double__push_back_double(self, value)
     end
     
     def size() : Int32
-      Binding.bg_Container_QList_qreal__size_(self)
+      Binding.bg_Container_QList_double__size_(self)
     end
     
     # Wraps the object at *unwrap*: in the Crystal object which constructed
     # it, or in the wrapper class of its dynamic type, see `#to?`.
-    def self.bg_discover(unwrap : Binding::ContainerQListQreal*) : Container_QList_qreal_
-      BindgenHelper.crystal_object(unwrap, Container_QList_qreal_) || Container_QList_qreal_.new(unwrap: unwrap)
+    def self.bg_discover(unwrap : Binding::ContainerQListDouble*) : Container_QList_double_
+      BindgenHelper.crystal_object(unwrap, Container_QList_double_) || Container_QList_double_.new(unwrap: unwrap)
     end
     
     def to_unsafe
       @unwrap
     end
-    def initialize(unwrap : Binding::ContainerQListQreal*)
+    def initialize(unwrap : Binding::ContainerQListDouble*)
       result = unwrap
     @unwrap = result
     end
@@ -271536,42 +272299,42 @@ module Qt
     end
     
   end
-  @[BindgenWrapper("Container_QVector_qreal_")]
-  class Container_QVector_qreal_
+  @[BindgenWrapper("Container_QVector_double_")]
+  class Container_QVector_double_
     include BindgenHelper::SequentialContainer(Float64)
     include QVector(Float64)
     include BindgenHelper::Wrapper
     
-    @unwrap : Binding::ContainerQVectorQreal*
+    @unwrap : Binding::ContainerQVectorDouble*
     
     def initialize()
-      result = Binding.bg_Container_QVector_qreal___CONSTRUCT_()
+      result = Binding.bg_Container_QVector_double___CONSTRUCT_()
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
     end
     
     def unsafe_at(index : Int32) : Float64
-      Binding.bg_Container_QVector_qreal__at_int(self, index)
+      Binding.bg_Container_QVector_double__at_int(self, index)
     end
     
     def push(value : Float64) : Void
-      Binding.bg_Container_QVector_qreal__push_back_qreal(self, value)
+      Binding.bg_Container_QVector_double__push_back_double(self, value)
     end
     
     def size() : Int32
-      Binding.bg_Container_QVector_qreal__size_(self)
+      Binding.bg_Container_QVector_double__size_(self)
     end
     
     # Wraps the object at *unwrap*: in the Crystal object which constructed
     # it, or in the wrapper class of its dynamic type, see `#to?`.
-    def self.bg_discover(unwrap : Binding::ContainerQVectorQreal*) : Container_QVector_qreal_
-      BindgenHelper.crystal_object(unwrap, Container_QVector_qreal_) || Container_QVector_qreal_.new(unwrap: unwrap)
+    def self.bg_discover(unwrap : Binding::ContainerQVectorDouble*) : Container_QVector_double_
+      BindgenHelper.crystal_object(unwrap, Container_QVector_double_) || Container_QVector_double_.new(unwrap: unwrap)
     end
     
     def to_unsafe
       @unwrap
     end
-    def initialize(unwrap : Binding::ContainerQVectorQreal*)
+    def initialize(unwrap : Binding::ContainerQVectorDouble*)
       result = unwrap
     @unwrap = result
     end
@@ -272587,83 +273350,83 @@ module Qt
     end
     
   end
-  @[BindgenWrapper("Container_QList_QPair_qreal__QPointF___")]
-  class Container_QList_QPair_qreal__QPointF___
+  @[BindgenWrapper("Container_QList_QPair_double__QPointF___")]
+  class Container_QList_QPair_double__QPointF___
     include BindgenHelper::SequentialContainer(Tuple(Float64, PointF))
     include QList(Tuple(Float64, PointF))
     include BindgenHelper::Wrapper
     
-    @unwrap : Binding::ContainerQListQPairQrealQPointF*
+    @unwrap : Binding::ContainerQListQPairDoubleQPointF*
     
     def initialize()
-      result = Binding.bg_Container_QList_QPair_qreal__QPointF_____CONSTRUCT_()
+      result = Binding.bg_Container_QList_QPair_double__QPointF_____CONSTRUCT_()
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
     end
     
     def unsafe_at(index : Int32) : Tuple(Float64, PointF)
-      Container_QPair_qreal__QPointF_.new(unwrap: Binding.bg_Container_QList_QPair_qreal__QPointF____at_int(self, index)).to_tuple
+      Container_QPair_double__QPointF_.new(unwrap: Binding.bg_Container_QList_QPair_double__QPointF____at_int(self, index)).to_tuple
     end
     
     def push(value : Tuple(Float64, PointF)) : Void
-      Binding.bg_Container_QList_QPair_qreal__QPointF____push_back_QPair_qreal__QPointF_(self, Container_QPair_qreal__QPointF_.from(value).to_unsafe)
+      Binding.bg_Container_QList_QPair_double__QPointF____push_back_QPair_double__QPointF_(self, Container_QPair_double__QPointF_.from(value).to_unsafe)
     end
     
     def size() : Int32
-      Binding.bg_Container_QList_QPair_qreal__QPointF____size_(self)
+      Binding.bg_Container_QList_QPair_double__QPointF____size_(self)
     end
     
     # Wraps the object at *unwrap*: in the Crystal object which constructed
     # it, or in the wrapper class of its dynamic type, see `#to?`.
-    def self.bg_discover(unwrap : Binding::ContainerQListQPairQrealQPointF*) : Container_QList_QPair_qreal__QPointF___
-      BindgenHelper.crystal_object(unwrap, Container_QList_QPair_qreal__QPointF___) || Container_QList_QPair_qreal__QPointF___.new(unwrap: unwrap)
+    def self.bg_discover(unwrap : Binding::ContainerQListQPairDoubleQPointF*) : Container_QList_QPair_double__QPointF___
+      BindgenHelper.crystal_object(unwrap, Container_QList_QPair_double__QPointF___) || Container_QList_QPair_double__QPointF___.new(unwrap: unwrap)
     end
     
     def to_unsafe
       @unwrap
     end
-    def initialize(unwrap : Binding::ContainerQListQPairQrealQPointF*)
+    def initialize(unwrap : Binding::ContainerQListQPairDoubleQPointF*)
       result = unwrap
     @unwrap = result
     end
     
   end
-  @[BindgenWrapper("Container_QList_QPair_qreal__qreal___")]
-  class Container_QList_QPair_qreal__qreal___
+  @[BindgenWrapper("Container_QList_QPair_double__double___")]
+  class Container_QList_QPair_double__double___
     include BindgenHelper::SequentialContainer(Tuple(Float64, Float64))
     include QList(Tuple(Float64, Float64))
     include BindgenHelper::Wrapper
     
-    @unwrap : Binding::ContainerQListQPairQrealQreal*
+    @unwrap : Binding::ContainerQListQPairDoubleDouble*
     
     def initialize()
-      result = Binding.bg_Container_QList_QPair_qreal__qreal_____CONSTRUCT_()
+      result = Binding.bg_Container_QList_QPair_double__double_____CONSTRUCT_()
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
     end
     
     def unsafe_at(index : Int32) : Tuple(Float64, Float64)
-      Container_QPair_qreal__qreal_.new(unwrap: Binding.bg_Container_QList_QPair_qreal__qreal____at_int(self, index)).to_tuple
+      Container_QPair_double__double_.new(unwrap: Binding.bg_Container_QList_QPair_double__double____at_int(self, index)).to_tuple
     end
     
     def push(value : Tuple(Float64, Float64)) : Void
-      Binding.bg_Container_QList_QPair_qreal__qreal____push_back_QPair_qreal__qreal_(self, Container_QPair_qreal__qreal_.from(value).to_unsafe)
+      Binding.bg_Container_QList_QPair_double__double____push_back_QPair_double__double_(self, Container_QPair_double__double_.from(value).to_unsafe)
     end
     
     def size() : Int32
-      Binding.bg_Container_QList_QPair_qreal__qreal____size_(self)
+      Binding.bg_Container_QList_QPair_double__double____size_(self)
     end
     
     # Wraps the object at *unwrap*: in the Crystal object which constructed
     # it, or in the wrapper class of its dynamic type, see `#to?`.
-    def self.bg_discover(unwrap : Binding::ContainerQListQPairQrealQreal*) : Container_QList_QPair_qreal__qreal___
-      BindgenHelper.crystal_object(unwrap, Container_QList_QPair_qreal__qreal___) || Container_QList_QPair_qreal__qreal___.new(unwrap: unwrap)
+    def self.bg_discover(unwrap : Binding::ContainerQListQPairDoubleDouble*) : Container_QList_QPair_double__double___
+      BindgenHelper.crystal_object(unwrap, Container_QList_QPair_double__double___) || Container_QList_QPair_double__double___.new(unwrap: unwrap)
     end
     
     def to_unsafe
       @unwrap
     end
-    def initialize(unwrap : Binding::ContainerQListQPairQrealQreal*)
+    def initialize(unwrap : Binding::ContainerQListQPairDoubleDouble*)
       result = unwrap
     @unwrap = result
     end

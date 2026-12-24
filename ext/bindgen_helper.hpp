@@ -128,6 +128,29 @@ static std::shared_ptr<Proc> bindgen_hold_proc(const Proc &proc) {
   return std::shared_ptr<Proc>(held, [](Proc *p) { GC_FREE(p); });
 }
 
+/* Allocates with `malloc`, for memory allocated while holding a lock: The
+ * `operator new` below allocates on the GC heap, which may start a collection
+ * and run finalizers, whose destructors may want the same lock.
+ */
+template <typename T>
+struct BindgenMallocAllocator {
+  typedef T value_type;
+
+  BindgenMallocAllocator() noexcept { }
+  template <typename U> BindgenMallocAllocator(const BindgenMallocAllocator<U> &) noexcept { }
+
+  T *allocate(std::size_t count) {
+    void *memory = std::malloc(count * sizeof(T));
+    if (memory == nullptr) throw std::bad_alloc();
+    return static_cast<T *>(memory);
+  }
+
+  void deallocate(T *memory, std::size_t) noexcept { std::free(memory); }
+
+  template <typename U> bool operator==(const BindgenMallocAllocator<U> &) const noexcept { return true; }
+  template <typename U> bool operator!=(const BindgenMallocAllocator<U> &) const noexcept { return false; }
+};
+
 /* Declared before its use in `BindgenTypeDiscovery`, which argument-dependent
  * lookup only finds for a class with a base in the global namespace.
  */
@@ -155,8 +178,10 @@ struct BindgenTypeDiscovery {
     void *(*cast)(Base *);
   };
 
-  const std::vector<Entry> entries;
-  std::unordered_map<std::type_index, const Entry *> known;
+  typedef BindgenMallocAllocator<std::pair<const std::type_index, const Entry *>> KnownAllocator;
+
+  const std::vector<Entry, BindgenMallocAllocator<Entry>> entries;
+  std::unordered_map<std::type_index, const Entry *, std::hash<std::type_index>, std::equal_to<std::type_index>, KnownAllocator> known;
   std::mutex mutex;
 
   BindgenTypeDiscovery(std::initializer_list<Entry> list) : entries(list) {
@@ -290,6 +315,53 @@ T *bindgen_address(const T &value) {
   return const_cast<T *>(&value);
 }
 
+template <typename T> GCCleanUpFunc bindgen_gc_finalizer();
+static void *bindgen_crystal_object_of(const void *object);
+
+template <typename T>
+static bool bindgen_exactly(const T &value, std::true_type /* polymorphic */) {
+#if BINDGEN_HAS_RTTI
+  return typeid(value) == typeid(T);
+#else
+  return false;
+#endif
+}
+
+template <typename T>
+static bool bindgen_exactly(const T &, std::false_type) { return true; }
+
+/* The object the Crystal override or block gets for a `const T &`: a copy, as
+ * C++ code passes temporaries this way, and Crystal code may store the argument.
+ * One a Crystal object constructed is passed itself, as it's wrapped by that
+ * object, and so is one of a sub-class, which the copy would cut off.
+ */
+template <typename T>
+static T *bindgen_callback_argument(const T &value) {
+  if (!bindgen_exactly(value, std::is_polymorphic<T>()) || bindgen_crystal_object_of(&value)) {
+    return const_cast<T *>(&value);
+  }
+
+  return ::new (UseGC, bindgen_gc_finalizer<T>()) T(value);
+}
+
+template <typename T>
+static T *bindgen_default_object(std::true_type) { return ::new (UseGC, bindgen_gc_finalizer<T>()) T(); }
+
+template <typename T>
+static T *bindgen_default_object(std::false_type) {
+  bindgen_fatal_panic("A callback raised which returns an object of a class without a default constructor");
+  return nullptr;
+}
+
+/* The object a Crystal override or block returned, which C++ takes by value or
+ * reference.  It's null if the callback raised, see `BindgenHelper.rescued`: C++
+ * gets a default-constructed object then.
+ */
+template <typename T>
+static T &bindgen_callback_result(T *result) {
+  return result ? *result : *bindgen_default_object<T>(std::is_default_constructible<T>());
+}
+
 /* Wrapper for a Crystal `Proc`. */
 template<typename T, typename ... Args>
 struct CrystalProc {
@@ -351,17 +423,53 @@ static bool bindgen_thread_allocates_from_gc() noexcept {
   return uses_gc > 0;
 }
 
+/* Set while `operator new` allocates from the GC in this thread, which may run
+ * finalizers: the C++ code allocating may hold a lock, or be in the middle of
+ * changing a container, which a destructor uses too.  So the finalizers queue
+ * their objects then, like those running in another thread.
+ */
+extern "C" __attribute__((weak)) bool *bindgen_allocating() {
+  static thread_local bool allocating = false;
+  return &allocating;
+}
+
 static void *bindgen_allocate(std::size_t size) noexcept {
   if (size == 0) size = 1;
-  return bindgen_thread_allocates_from_gc() ? GC_MALLOC_UNCOLLECTABLE(size) : std::malloc(size);
+  if (!bindgen_thread_allocates_from_gc()) return std::malloc(size);
+
+  bool *allocating = bindgen_allocating();
+  const bool nested = *allocating;
+  *allocating = true;
+  void *memory = GC_MALLOC_UNCOLLECTABLE(size);
+  *allocating = nested;
+  return memory;
 }
+
+/* Is the allocation at *base* of an uncollectable kind of the GC,
+ * `UNCOLLECTABLE` or `AUNCOLLECTABLE` of its private header?  Only
+ * `GC_MALLOC_UNCOLLECTABLE` and `bindgen_allocate` allocate these.
+ */
+static bool bindgen_uncollectable(void *base) noexcept {
+  int kind = GC_get_kind_and_size(base, nullptr);
+  return kind == 2 || kind == 3;
+}
+
+static void bindgen_leave_to_gc(void *base, void *object) noexcept;
 
 static void bindgen_deallocate(void *memory) noexcept {
   if (memory == nullptr) return;
-  if (GC_is_init_called() && GC_is_heap_ptr(memory)) {
+  if (!GC_is_init_called() || !GC_is_heap_ptr(memory)) {
+    std::free(memory);
+    return;
+  }
+
+  // Collectable memory isn't from `bindgen_allocate`: C++ deletes an object
+  // Crystal allocated, whose class has no virtual destructor.
+  void *base = GC_base(memory);
+  if (base == nullptr || bindgen_uncollectable(base)) {
     GC_FREE(memory);
   } else {
-    std::free(memory);
+    bindgen_leave_to_gc(base, memory);
   }
 }
 
@@ -430,15 +538,7 @@ static void bindgen_notify_destroyed(void *object) {
  */
 extern "C" __attribute__((weak)) void *bindgen_kept_key(void *object) {
   void *base = GC_base(object);
-  if (base == nullptr) return nullptr;
-
-  // The uncollectable kinds of the GC, `UNCOLLECTABLE` and `AUNCOLLECTABLE` of
-  // its private header, which only `GC_MALLOC_UNCOLLECTABLE` and the
-  // `operator new` above allocate.
-  int kind = GC_get_kind_and_size(base, nullptr);
-  if (kind == 2 || kind == 3) return nullptr;
-
-  return base;
+  return base == nullptr || bindgen_uncollectable(base) ? nullptr : base;
 }
 
 /* The bookkeeping of an object constructed from Crystal, the first base of
@@ -517,6 +617,36 @@ static BindgenGCObject *bindgen_gc_object(const void *self) {
   return object;
 }
 
+/* Called by `operator delete` for the *object* C++ code just destroyed, in the
+ * collectable allocation at *base*.  The GC must neither finalize the object
+ * again, nor may an allocation with a finalizer be freed, so it reclaims the
+ * memory once nothing refers to it, see
+ * `CrystalGCCleanupWrapper::operator delete`.
+ */
+static void bindgen_leave_to_gc(void *base, void *object) noexcept {
+  GC_register_finalizer_ignore_self(base, nullptr, nullptr, nullptr, nullptr);
+
+  if (BindgenGCObject *gc_object = bindgen_gc_object(base)) {
+    if (gc_object->bindgen_destroyed) return;
+    gc_object->bindgen_destroyed = true; // The finalizer may be queued already
+  }
+
+  bindgen_notify_destroyed(object);
+}
+
+/* The Crystal object of *gc_object*, or null.  The GC clears the hidden pointer
+ * once it found the Crystal object unreachable, maybe in another thread just
+ * now, so it's read holding the GC's lock, as gc.h demands.
+ */
+static void *bindgen_reveal_crystal(BindgenGCObject *gc_object) {
+  auto reveal = [](void *object) -> void * {
+    void *hidden = static_cast<BindgenGCObject *>(object)->bindgen_crystal;
+    return hidden ? GC_REVEAL_POINTER(reinterpret_cast<GC_hidden_pointer>(hidden)) : nullptr;
+  };
+
+  return GC_call_with_alloc_lock(reveal, gc_object);
+}
+
 extern "C" __attribute__((weak)) void bindgen_set_crystal_object(void *object, void *crystal) {
   BindgenGCObject *gc_object = bindgen_gc_object(object);
   if (gc_object == nullptr) return;
@@ -526,23 +656,11 @@ extern "C" __attribute__((weak)) void bindgen_set_crystal_object(void *object, v
   GC_general_register_disappearing_link(&gc_object->bindgen_crystal, crystal);
 }
 
-// Reads the weak reference of the `BindgenGCObject` at *data*.
-static void *bindgen_reveal_crystal_object(void *data) {
-  auto *gc_object = static_cast<BindgenGCObject *>(data);
-  if (gc_object->bindgen_crystal == nullptr) return nullptr;
-
-  return GC_REVEAL_POINTER(reinterpret_cast<GC_hidden_pointer>(gc_object->bindgen_crystal));
-}
-
 extern "C" __attribute__((weak)) void *bindgen_crystal_object(void *object) {
   BindgenGCObject *gc_object = bindgen_gc_object(object);
   if (gc_object == nullptr || gc_object->bindgen_crystal_wrapped != object) return nullptr;
 
-  /* Holding the allocator lock: a collection in another thread, between
-   * reading the hidden pointer and revealing it, could clear the link and
-   * free the Crystal object.  Once revealed, the GC sees the pointer.
-   */
-  return GC_call_with_alloc_lock(bindgen_reveal_crystal_object, gc_object);
+  return bindgen_reveal_crystal(gc_object);
 }
 
 /* The thread which destroys the objects the GC finalizes: the main thread,
@@ -557,8 +675,9 @@ extern "C" __attribute__((weak)) void *bindgen_crystal_object(void *object) {
  */
 static const std::thread::id bindgen_main_thread = std::this_thread::get_id();
 
-static bool bindgen_in_main_thread() {
-  return std::this_thread::get_id() == bindgen_main_thread;
+// May a finalizer destroy its object now?  Not inside of `operator new` either.
+static bool bindgen_can_destroy() {
+  return std::this_thread::get_id() == bindgen_main_thread && !*bindgen_allocating();
 }
 
 /* An object finalized in another thread, waiting for the main thread to
@@ -591,12 +710,14 @@ static void bindgen_defer_destruction(void *object, void (*destroy)(void *)) {
   while (!first->compare_exchange_weak(node->next, node, std::memory_order_release, std::memory_order_relaxed)) { }
 }
 
-/* Destroys the objects the GC finalized in other threads, in the order it
- * finalized them.  Called in the main thread: by every finalizer running
- * there, so the objects follow the program's own garbage, and by
+/* Destroys the objects whose finalizers ran in other threads, or inside of
+ * `operator new`, in the order the GC finalized them.  Called in the main
+ * thread: by every finalizer running there, so the objects follow the program's
+ * own garbage, as the glue constructs an object, and by
  * `BindgenHelper.destroy_pending`.
  */
 extern "C" __attribute__((weak)) void bindgen_destroy_pending() {
+  if (bindgen_pending_destructions()->load(std::memory_order_relaxed) == nullptr) return;
   BindgenPendingDestruction *node = bindgen_pending_destructions()->exchange(nullptr, std::memory_order_acquire);
   if (node == nullptr) return;
 
@@ -617,8 +738,17 @@ extern "C" __attribute__((weak)) void bindgen_destroy_pending() {
 }
 
 template <typename T>
-struct CrystalGCCleanupWrapper: public BindgenGCObject, public T, public gc_cleanup
+struct CrystalGCCleanupWrapper: public BindgenGCObject, public T
 {
+  /* Called by the glue only, so this is a good time for the destructions which
+   * finalizers inside of the other `operator new` put off: the program may
+   * collect garbage nowhere else.  `T` may have an `operator new` of its own.
+   */
+  static void *operator new(std::size_t size, GCPlacement placement) {
+    if (bindgen_can_destroy()) bindgen_destroy_pending();
+    return ::operator new(size, placement);
+  }
+
   using T::T;
 
   // Copy constructors aren't inherited.
@@ -650,8 +780,7 @@ struct CrystalGCCleanupWrapper: public BindgenGCObject, public T, public gc_clea
   using BindgenGCObject::bindgen_destroyed;
 
 private:
-  /* The finalizer, replacing `gc_cleanup::cleanup`, which can't tell an object
-   * C++ destroyed from a live one.  In the main thread it destroys the object,
+  /* The finalizer.  In the main thread it destroys the object,
    * after the objects finalized in other threads, which queued them for it,
    * see `bindgen_defer_destruction`; in another thread it queues the object.
    */
@@ -659,7 +788,7 @@ private:
     auto *self = reinterpret_cast<CrystalGCCleanupWrapper *>(static_cast<char *>(base) + reinterpret_cast<ptrdiff_t>(displacement));
     if (self->bindgen_destroyed) return;
 
-    if (!bindgen_in_main_thread()) {
+    if (!bindgen_can_destroy()) {
       bindgen_defer_destruction(self, bindgen_destroy);
       return;
     }
@@ -677,9 +806,10 @@ private:
     self->~CrystalGCCleanupWrapper();
   }
 
-  // Registers `bindgen_cleanup` once `gc_cleanup` registered its own.
+  // Registers `bindgen_cleanup`, unless there's nothing to destroy.
   struct Finalizer {
     Finalizer(CrystalGCCleanupWrapper *self) {
+      if (std::is_trivially_destructible<T>::value) return;
       void *base = GC_base(self);
       if (base == nullptr) return; // Not on the GC heap
       void *displacement = reinterpret_cast<void *>(reinterpret_cast<char *>(self) - static_cast<char *>(base));
@@ -694,8 +824,7 @@ private:
  */
 static void *bindgen_crystal_object_of(const void *object) {
   BindgenGCObject *gc_object = bindgen_gc_object(object);
-  if (gc_object == nullptr || gc_object->bindgen_crystal == nullptr) return nullptr;
-  return GC_REVEAL_POINTER(reinterpret_cast<GC_hidden_pointer>(gc_object->bindgen_crystal));
+  return gc_object ? bindgen_reveal_crystal(gc_object) : nullptr;
 }
 
 /* What *object* stores to depend on *dependency*: its Crystal object if it has
@@ -764,8 +893,20 @@ using CrystalGCWrapper = typename std::conditional<
 
 template <typename T>
 struct BindgenGCFinalizer {
-  static void GC_CALLBACK run(void *object, void *) {
+  static void destroy(void *object) {
     static_cast<T *>(object)->~T();
+  }
+
+  // Destroys the object in the main thread only, like a
+  // `CrystalGCCleanupWrapper`.
+  static void GC_CALLBACK run(void *object, void *) {
+    if (!bindgen_can_destroy()) {
+      bindgen_defer_destruction(object, destroy);
+      return;
+    }
+
+    bindgen_destroy_pending();
+    destroy(object);
   }
 
   static GCCleanUpFunc get(std::true_type /* trivially destructible */) {

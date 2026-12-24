@@ -14,6 +14,7 @@
 #include <QtCore/QMetaMethod>
 #include <QtCore/QString>
 #include <QtCore/QByteArray>
+#include <QtCore/QVarLengthArray>
 #include <QtCore/QCoreApplication>
 #include <cstring>
 #include <new>
@@ -680,22 +681,25 @@ BINDGEN_QT_C int bindgen_qt_signal_index(BindgenQtMetaObject *meta, int local) {
  * arguments, see `BindgenQtArg`.
  */
 BINDGEN_QT_C void bindgen_qt_activate(QObject *sender, BindgenQtMetaObject *meta, int local, BindgenQtArg *args, int count) {
-  std::vector<void *> argv(static_cast<size_t>(count) + 1, nullptr);
-  std::vector<QString> strings;
-  std::vector<QByteArray> bytes;
-  strings.reserve(static_cast<size_t>(count));
-  bytes.reserve(static_cast<size_t>(count));
+  QVarLengthArray<void *, 8> argv(count + 1);
+  argv[0] = nullptr; // No result
+
+  // `argv` points into these: They must not grow beyond the space reserved.
+  QVarLengthArray<QString, 4> strings;
+  QVarLengthArray<QByteArray, 4> bytes;
 
   for (int i = 0; i < count; ++i) {
     switch (args[i].kind) {
     case 1: {
       const CrystalString *s = static_cast<const CrystalString *>(args[i].pointer);
+      if (strings.empty()) strings.reserve(count);
       strings.push_back(QString::fromUtf8(s->ptr, static_cast<int>(s->size)));
       argv[i + 1] = &strings.back();
       break;
     }
     case 2: {
       const CrystalString *s = static_cast<const CrystalString *>(args[i].pointer);
+      if (bytes.empty()) bytes.reserve(count);
       bytes.push_back(QByteArray(s->ptr, static_cast<int>(s->size)));
       argv[i + 1] = &bytes.back();
       break;
@@ -705,7 +709,7 @@ BINDGEN_QT_C void bindgen_qt_activate(QObject *sender, BindgenQtMetaObject *meta
     }
   }
 
-  QMetaObject::activate(sender, meta->metaObject(), local, argv.data());
+  QMetaObject::activate(sender, &meta->meta, local, argv.data());
 }
 
 /* Connects the signal at the *signal_index* of *sender*'s meta-object to the
@@ -763,7 +767,7 @@ struct BindgenQtValueHeader {
 const size_t BindgenQtValueOffset = 16;
 static_assert(sizeof(BindgenQtValueHeader) <= BindgenQtValueOffset, "the header must fit in front of the value");
 
-static void GC_CALLBACK bindgen_qt_destruct_value(void *object, void *) {
+static void bindgen_qt_destroy_value(void *object) {
   auto *header = static_cast<BindgenQtValueHeader *>(object);
   void *value = static_cast<char *>(object) + BindgenQtValueOffset;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -771,6 +775,16 @@ static void GC_CALLBACK bindgen_qt_destruct_value(void *object, void *) {
 #else
   QMetaType::destruct(header->type, value);
 #endif
+}
+
+static void GC_CALLBACK bindgen_qt_destruct_value(void *object, void *) {
+  if (!bindgen_can_destroy()) {
+    bindgen_defer_destruction(object, bindgen_qt_destroy_value);
+    return;
+  }
+
+  bindgen_destroy_pending();
+  bindgen_qt_destroy_value(object);
 }
 
 /* A copy of the value of *type*, a name `QMetaType` knows, at *source*, in a
