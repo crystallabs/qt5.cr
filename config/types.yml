@@ -136,7 +136,7 @@ types: # Type rewrite rules
   QRgb: { alias_for: "unsigned int" }
   "QRandomGenerator::result_type": { alias_for: "unsigned int" } # quint32
   "QRandomGenerator64::result_type": { alias_for: "unsigned long long" } # quint64
-  WId: { alias_for: "unsigned int" }
+  WId: { alias_for: "unsigned long long" } # quintptr: a pointer on macOS (NSView *)
   QStringList: { alias_for: "QList<QString>" } # A subclass of it, convertible both ways
 
   # The methods of `QList<QString>` (wrapped as `Qt::StringList`, see

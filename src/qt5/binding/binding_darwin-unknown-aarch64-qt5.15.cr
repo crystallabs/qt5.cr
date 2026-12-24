@@ -17397,7 +17397,7 @@ module Qt
     fun bg_QWindow_visibility_(_self_ : QWindow*) : ::Qt::Window::Visibility
     fun bg_QWindow_setVisibility_QWindow__Visibility(_self_ : QWindow*, v : ::Qt::Window::Visibility) : Void
     fun bg_QWindow_create_(_self_ : QWindow*) : Void
-    fun bg_QWindow_winId_(_self_ : QWindow*) : UInt32
+    fun bg_QWindow_winId_(_self_ : QWindow*) : LibC::ULongLong
     fun bg_QWindow_parent_QWindow__AncestorMode(_self_ : QWindow*, mode : ::Qt::Window::AncestorMode) : QWindow*
     fun bg_QWindow_parent_(_self_ : QWindow*) : QWindow*
     fun bg_QWindow_setParent_QWindow_X(_self_ : QWindow*, parent : QWindow*) : Void
@@ -17473,7 +17473,7 @@ module Qt
     fun bg_QWindow_cursor_(_self_ : QWindow*) : QCursor*
     fun bg_QWindow_setCursor_const_QCursor_R(_self_ : QWindow*, unnamed_arg_0 : QCursor*) : Void
     fun bg_QWindow_unsetCursor_(_self_ : QWindow*) : Void
-    fun bg_QWindow_fromWinId_STATIC_WId(id : UInt32) : QWindow*
+    fun bg_QWindow_fromWinId_STATIC_WId(id : LibC::ULongLong) : QWindow*
     fun bg_QWindow_requestActivate_(_self_ : QWindow*) : Void
     fun bg_QWindow_setVisible_bool(_self_ : QWindow*, visible : Bool) : Void
     fun bg_QWindow_show_(_self_ : QWindow*) : Void
@@ -19216,7 +19216,7 @@ module Qt
     fun bg_QScreen_mapBetween_Qt__ScreenOrientation_Qt__ScreenOrientation_const_QRect_R(_self_ : QScreen*, a : ::Qt::ScreenOrientation, b : ::Qt::ScreenOrientation, rect : QRect) : QRect
     fun bg_QScreen_isPortrait_Qt__ScreenOrientation(_self_ : QScreen*, orientation : ::Qt::ScreenOrientation) : Bool
     fun bg_QScreen_isLandscape_Qt__ScreenOrientation(_self_ : QScreen*, orientation : ::Qt::ScreenOrientation) : Bool
-    fun bg_QScreen_grabWindow_WId_int_int_int_int(_self_ : QScreen*, window : UInt32, x : Int32, y : Int32, w : Int32, h : Int32) : QPixmap*
+    fun bg_QScreen_grabWindow_WId_int_int_int_int(_self_ : QScreen*, window : LibC::ULongLong, x : Int32, y : Int32, w : Int32, h : Int32) : QPixmap*
     fun bg_QScreen_refreshRate_(_self_ : QScreen*) : Float64
     fun bg_QScreen_geometryChanged_const_QRect_R(_self_ : QScreen*, geometry : QRect) : Void
     fun bg_QScreen_availableGeometryChanged_const_QRect_R(_self_ : QScreen*, geometry : QRect) : Void
@@ -20118,10 +20118,10 @@ module Qt
     fun bg_QWidget__CONSTRUCT_QWidget_X(parent : QWidget*) : QWidget*
     fun bg_QWidget__CONSTRUCT_QWidget_X_Qt__WindowFlags(parent : QWidget*, f : ::Qt::WindowFlags) : QWidget*
     fun bg_QWidget_devType_(_self_ : QWidget*) : Int32
-    fun bg_QWidget_winId_(_self_ : QWidget*) : UInt32
+    fun bg_QWidget_winId_(_self_ : QWidget*) : LibC::ULongLong
     fun bg_QWidget_createWinId_(_self_ : QWidget*) : Void
-    fun bg_QWidget_internalWinId_(_self_ : QWidget*) : UInt32
-    fun bg_QWidget_effectiveWinId_(_self_ : QWidget*) : UInt32
+    fun bg_QWidget_internalWinId_(_self_ : QWidget*) : LibC::ULongLong
+    fun bg_QWidget_effectiveWinId_(_self_ : QWidget*) : LibC::ULongLong
     fun bg_QWidget_style_(_self_ : QWidget*) : QStyle*
     fun bg_QWidget_setStyle_QStyle_X(_self_ : QWidget*, unnamed_arg_0 : QStyle*) : Void
     fun bg_QWidget_isTopLevel_(_self_ : QWidget*) : Bool
@@ -20353,7 +20353,7 @@ module Qt
     fun bg_QWidget_setWindowFlag_Qt__WindowType_bool(_self_ : QWidget*, unnamed_arg_0 : ::Qt::WindowType, on : Bool) : Void
     fun bg_QWidget_overrideWindowFlags_Qt__WindowFlags(_self_ : QWidget*, type : ::Qt::WindowFlags) : Void
     fun bg_QWidget_windowType_(_self_ : QWidget*) : ::Qt::WindowType
-    fun bg_QWidget_find_STATIC_WId(unnamed_arg_0 : UInt32) : QWidget*
+    fun bg_QWidget_find_STATIC_WId(unnamed_arg_0 : LibC::ULongLong) : QWidget*
     fun bg_QWidget_childAt_int_int(_self_ : QWidget*, x : Int32, y : Int32) : QWidget*
     fun bg_QWidget_childAt_const_QPoint_R(_self_ : QWidget*, p : QPoint) : QWidget*
     fun bg_QWidget_setAttribute_Qt__WidgetAttribute_bool(_self_ : QWidget*, unnamed_arg_0 : ::Qt::Widget::Attribute, on : Bool) : Void
@@ -20407,7 +20407,7 @@ module Qt
     fun bg_QWidget_inputMethodHints_(_self_ : QWidget*) : ::Qt::InputMethodHints
     fun bg_QWidget_setInputMethodHints_Qt__InputMethodHints(_self_ : QWidget*, hints : ::Qt::InputMethodHints) : Void
     fun bg_QWidget_updateMicroFocus_(_self_ : QWidget*) : Void
-    fun bg_QWidget_create_WId_bool_bool(_self_ : QWidget*, unnamed_arg_0 : UInt32, initialize_window : Bool, destroy_old_window : Bool) : Void
+    fun bg_QWidget_create_WId_bool_bool(_self_ : QWidget*, unnamed_arg_0 : LibC::ULongLong, initialize_window : Bool, destroy_old_window : Bool) : Void
     fun bg_QWidget_destroy_bool_bool(_self_ : QWidget*, destroy_window : Bool, destroy_sub_windows : Bool) : Void
     fun bg_QWidget_focusNextPrevChild_bool(_self_ : QWidget*, next_ : Bool) : Bool
     fun bg_QWidget_focusNextChild_(_self_ : QWidget*) : Bool
@@ -95827,7 +95827,7 @@ module Qt
       Binding.bg_QWindow_create_(self)
     end
     
-    def win_id() : UInt32
+    def win_id() : LibC::ULongLong
       Binding.bg_QWindow_winId_(self)
     end
     
@@ -96164,7 +96164,7 @@ module Qt
       Binding.bg_QWindow_unsetCursor_(self)
     end
     
-    def self.from_win_id(id : UInt32) : Window?
+    def self.from_win_id(id : LibC::ULongLong) : Window?
       Binding.bg_QWindow_fromWinId_STATIC_WId(id).try {|ptr| Window.bg_discover(ptr) unless ptr.null?}
     end
     
@@ -107188,7 +107188,7 @@ module Qt
       Binding.bg_QScreen_isLandscape_Qt__ScreenOrientation(self, orientation)
     end
     
-    def grab_window(window : UInt32, x : Int32 = 0, y : Int32 = 0, w : Int32 = -1, h : Int32 = -1) : Pixmap
+    def grab_window(window : LibC::ULongLong, x : Int32 = 0, y : Int32 = 0, w : Int32 = -1, h : Int32 = -1) : Pixmap
       Pixmap.new(unwrap: Binding.bg_QScreen_grabWindow_WId_int_int_int_int(self, window, x, y, w, h))
     end
     
@@ -114556,7 +114556,7 @@ module Qt
     Binding.bg_QWidget_devType_(self)
     end
     
-    def win_id() : UInt32
+    def win_id() : LibC::ULongLong
       Binding.bg_QWidget_winId_(self)
     end
     
@@ -114564,11 +114564,11 @@ module Qt
       Binding.bg_QWidget_createWinId_(self)
     end
     
-    def internal_win_id() : UInt32
+    def internal_win_id() : LibC::ULongLong
       Binding.bg_QWidget_internalWinId_(self)
     end
     
-    def effective_win_id() : UInt32
+    def effective_win_id() : LibC::ULongLong
       Binding.bg_QWidget_effectiveWinId_(self)
     end
     
@@ -115544,7 +115544,7 @@ module Qt
       Binding.bg_QWidget_windowType_(self)
     end
     
-    def self.find(unnamed_arg_0 : UInt32) : Widget?
+    def self.find(unnamed_arg_0 : LibC::ULongLong) : Widget?
       Binding.bg_QWidget_find_STATIC_WId(unnamed_arg_0).try {|ptr| Widget.bg_discover(ptr) unless ptr.null?}
     end
     
@@ -116025,7 +116025,7 @@ module Qt
       Binding.bg_QWidget_updateMicroFocus_(self)
     end
     
-    protected def create(unnamed_arg_0 : UInt32 = 0u32, initialize_window : Bool = true, destroy_old_window : Bool = true) : Void
+    protected def create(unnamed_arg_0 : LibC::ULongLong, initialize_window : Bool = true, destroy_old_window : Bool = true) : Void
       Binding.bg_QWidget_create_WId_bool_bool(self, unnamed_arg_0, initialize_window, destroy_old_window)
     end
     

@@ -35,3 +35,13 @@ describe "config/methods.yml" do
     view.model.should be_nil
   end
 end
+
+describe "Qt::Widget#win_id" do
+  it "holds a pointer, as Qt's WId does" do
+    widget = Qt::Widget.new
+    widget.win_id.should be_a(UInt64)
+    widget.win_id.should eq(widget.effective_win_id)
+    widget.window_handle.not_nil!.win_id.should eq(widget.win_id)
+    sizeof(typeof(widget.win_id)).should eq(sizeof(Void*))
+  end
+end
