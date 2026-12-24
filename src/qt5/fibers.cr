@@ -24,7 +24,9 @@
 # blocking.  Qt's loop then waits for both Qt's events and Crystal's.  A nested
 # Qt loop started from a fiber, a modal dialog say, pumps the same way; the
 # idle fibers form a stack and the innermost returns first, like Qt's own
-# nesting (an outer loop never runs while an inner one is suspended).
+# nesting.  An outer loop never runs while an inner one does, which Qt's
+# dispatchers can't take: when a slot run by the inner one waits, neither idle
+# fiber is resumed, and Qt waits for the slot.
 #
 # Fibers that never wait, a `Fiber.yield` loop or two fibers passing a channel
 # back and forth, would keep the idle fiber from returning and freeze Qt.  So
@@ -66,6 +68,7 @@ module Qt
 
       @@notifier : Notifier?
       @@about_to_block : SignalConnection?
+      @@thread : Thread?
 
       # How long the fibers run on end before Qt's loop gets a turn, when they
       # never wait.  Fibers that wait (`sleep`, a channel, IO) give Qt's loop
@@ -128,6 +131,13 @@ module Qt
         {% end %}
       end
 
+      # :nodoc:
+      #
+      # How many Qt event loops run in the main thread, one inside the other.
+      def self.loop_level : Int32
+        (@@thread ||= Thread.current_thread).not_nil!.loop_level
+      end
+
       # Runs the other fibers of the current execution context until all of
       # them wait, or for `slice`, then returns.  Ready events of Crystal's
       # event loop (IO, timers) are handled on the way, without waiting for
@@ -176,10 +186,11 @@ end
   end
 
   abstract class Crystal::EventLoop::Polling
-    # Fibers idling in Qt's event loop, with the time they started idling, see
-    # `Qt::Fibers.pump`: the most recent one is resumed when the scheduler
-    # would otherwise block here, or when it is Qt's turn.
-    @qt_fibers_idle = [] of {::Fiber, ::Time::Instant}
+    # Fibers idling in Qt's event loop, with the time they started idling and
+    # the level of the loop, see `Qt::Fibers.pump`: the most recent one is
+    # resumed when the scheduler would otherwise block here, or when it is Qt's
+    # turn.
+    @qt_fibers_idle = [] of {::Fiber, ::Time::Instant, Int32}
 
     # The idle fiber the `run` below has just handed to the scheduler, which
     # is about to resume it: not a fiber to hold back for Qt's turn.
@@ -198,7 +209,7 @@ end
     # Suspends *fiber*, the current one, until the scheduler has nothing to
     # run or it is Qt's turn.
     def qt_fibers_idle(fiber : ::Fiber) : Nil
-      @qt_fibers_idle << {fiber, ::Time.instant}
+      @qt_fibers_idle << {fiber, ::Time.instant, Qt::Fibers.loop_level}
       {% if flag?(:without_mt) %}
         Crystal::Scheduler.reschedule
       {% else %}
@@ -206,6 +217,13 @@ end
       {% end %}
       # Left behind when there was nothing to run, so *fiber* went on at once.
       @qt_fibers_resuming = nil
+    end
+
+    # The innermost idle fiber, unless a Qt loop started since still runs: that
+    # one isn't idling, so a slot it called waits.
+    private def qt_fibers_idle? : {::Fiber, ::Time::Instant, Int32}?
+      return unless idle = @qt_fibers_idle.last?
+      idle if idle[2] == Qt::Fibers.loop_level
     end
 
     # Called by the scheduler before it resumes *fiber*: when the innermost
@@ -219,6 +237,7 @@ end
       end
       return unless idle = @qt_fibers_idle.last?
       return if ::Time.instant - idle[1] < Qt::Fibers.slice
+      return unless qt_fibers_idle?
       @qt_fibers_idle.pop
       interrupt
       idle[0]
@@ -226,7 +245,7 @@ end
 
     {% if flag?(:without_mt) %}
       def run(blocking : Bool) : Bool
-        if blocking && (idle = @qt_fibers_idle.last?)
+        if blocking && (idle = qt_fibers_idle?)
           # Hand back the idle fiber instead of blocking, once the ready events
           # are processed and nothing came out of them.
           ready = false
@@ -247,7 +266,7 @@ end
     {% elsif Crystal::EventLoop::Polling.methods.any? { |method| method.name == "run" && method.args.size == 2 } %}
       # Crystal 1.21: the scheduler hands a list to fill.
       def run(queue : ::Fiber::List*, blocking : Bool) : Nil
-        if idle = @qt_fibers_idle.last?
+        if idle = qt_fibers_idle?
           # Hand back the idle fiber, once the ready events are processed and
           # nothing came out of them.  Also when not blocking: the scheduler asks
           # when its queues are empty, and would only spin before it blocks.
@@ -264,7 +283,7 @@ end
     {% else %}
       # Crystal 1.22 and later: the scheduler takes the fibers from a block.
       def run(blocking : Bool, & : ::Fiber ->) : Nil
-        if idle = @qt_fibers_idle.last?
+        if idle = qt_fibers_idle?
           # Hand back the idle fiber, once the ready events are processed and
           # nothing came out of them.  Also when not blocking: the scheduler asks
           # when its queues are empty, and would only spin before it blocks.

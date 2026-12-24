@@ -130,6 +130,36 @@ describe Qt::Fibers do
     order.should eq([:inner_quit, :inner_done, :after_inner])
   end
 
+  it "keeps an outer loop waiting while a slot of a nested one waits" do
+    inner_waits = false
+    outer_ran = false
+    codes = [] of Int32
+    spawn do
+      5.times do
+        loop = Qt::EventLoop.new
+        slot = single_shot(1) do
+          # Added while the inner loop runs, due at once: only a loop runs it.
+          inner_waits = true
+          other = single_shot(0) { outer_ran = true if inner_waits }
+          stop = Time.instant + Qt::Fibers.slice * 2
+          while Time.instant < stop
+            Fiber.yield
+          end
+          sleep 2.milliseconds
+          inner_waits = false
+          other.stop
+          loop.exit(3)
+        end
+        codes << loop.exec
+        slot.stop
+      end
+      Qt::Application.quit
+    end
+    Qt::Application.exec
+    codes.should eq([3] * 5)
+    outer_ran.should be_false
+  end
+
   it "delivers a Qt thread's signal to a waiting fiber" do
     channel = Channel(Nil).new(1)
     thread = Qt::Thread.new
