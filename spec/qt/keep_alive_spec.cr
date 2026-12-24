@@ -104,6 +104,55 @@ describe "objects used by Qt through an override" do
   end
 end
 
+describe "objects passed in a list" do
+  it "are kept alive one by one, and released as Qt deletes them" do
+    model = Qt::StandardItemModel.new
+    items = [Qt::StandardItem.new("a"), Qt::StandardItem.new("b")]
+    model.append_row(items)
+    model.insert_row(0, {Qt::StandardItem.new("c"), items_of_a_tuple = Qt::StandardItem.new("d")})
+    child = Qt::StandardItem.new("child")
+    items[0].append_rows([child])
+    kept = items + [items_of_a_tuple, child]
+    kept.each { |item| Qt::BindgenHelper.kept_alive?(item).should be_true }
+    Qt::BindgenHelper.kept_alive?(items).should be_false # Not the list
+
+    model.clear # Deletes the items
+    kept.each { |item| Qt::BindgenHelper.kept_alive?(item).should be_false }
+  end
+
+  it "are kept alive by trees, widgets and graphics scenes" do
+    tree = Qt::TreeWidget.new
+    top = Qt::TreeWidgetItem.new
+    child = Qt::TreeWidgetItem.new
+    tree.add_top_level_items([top])
+    top.insert_children(0, [child])
+
+    widget = Qt::Widget.new
+    first = Qt::Action.new("first")
+    second = Qt::Action.new("second")
+    widget.add_actions([second])
+    widget.insert_actions(second, [first])
+    widget.actions.map(&.text).should eq(["first", "second"])
+
+    scene = Qt::GraphicsScene.new
+    rect = Qt::GraphicsRectItem.new(0, 0, 10, 10)
+    scene.create_item_group([rect.as(Qt::GraphicsItem)])
+    rotation = Qt::GraphicsRotation.new
+    rect.transformations = [rotation.as(Qt::GraphicsTransform)]
+
+    {top, child, first, second, rect, rotation}.each do |object|
+      Qt::BindgenHelper.kept_alive?(object).should be_true
+    end
+  end
+
+  it "doesn't keep a model index, which Qt copies" do
+    model = Qt::StandardItemModel.new(1, 1)
+    parent = model.index(0, 0)
+    model.insert_row(0, parent)
+    Qt::BindgenHelper.kept_alive?(parent).should be_false
+  end
+end
+
 describe "objects destroyed before others" do
   it "destroys the iterators of a tree before the tree" do
     tree, items = build_tree

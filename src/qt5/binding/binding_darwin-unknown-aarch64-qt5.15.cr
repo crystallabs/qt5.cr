@@ -37197,18 +37197,6 @@ module Qt
     fun bg_Container_QList_QWizard__WizardButton__at_int(_self_ : ContainerQListQWizardWizardButton*, index : Int32) : ::Qt::Wizard::Button
     fun bg_Container_QList_QWizard__WizardButton__push_back_QWizard__WizardButton(_self_ : ContainerQListQWizardWizardButton*, value : ::Qt::Wizard::Button) : Void
     fun bg_Container_QList_QWizard__WizardButton__size_(_self_ : ContainerQListQWizardWizardButton*) : Int32
-    fun bg_Container_QList_QPair_QString__QString_____CONSTRUCT_() : ContainerQListQPairQStringQString*
-    fun bg_Container_QList_QPair_QString__QString____at_int(_self_ : ContainerQListQPairQStringQString*, index : Int32) : ContainerQPairQStringQString*
-    fun bg_Container_QList_QPair_QString__QString____push_back_QPair_QString__QString_(_self_ : ContainerQListQPairQStringQString*, value : ContainerQPairQStringQString*) : Void
-    fun bg_Container_QList_QPair_QString__QString____size_(_self_ : ContainerQListQPairQStringQString*) : Int32
-    fun bg_Container_QList_QPair_qreal__QPointF_____CONSTRUCT_() : ContainerQListQPairQrealQPointF*
-    fun bg_Container_QList_QPair_qreal__QPointF____at_int(_self_ : ContainerQListQPairQrealQPointF*, index : Int32) : ContainerQPairQrealQPointF*
-    fun bg_Container_QList_QPair_qreal__QPointF____push_back_QPair_qreal__QPointF_(_self_ : ContainerQListQPairQrealQPointF*, value : ContainerQPairQrealQPointF*) : Void
-    fun bg_Container_QList_QPair_qreal__QPointF____size_(_self_ : ContainerQListQPairQrealQPointF*) : Int32
-    fun bg_Container_QList_QPair_qreal__qreal_____CONSTRUCT_() : ContainerQListQPairQrealQreal*
-    fun bg_Container_QList_QPair_qreal__qreal____at_int(_self_ : ContainerQListQPairQrealQreal*, index : Int32) : ContainerQPairQrealQreal*
-    fun bg_Container_QList_QPair_qreal__qreal____push_back_QPair_qreal__qreal_(_self_ : ContainerQListQPairQrealQreal*, value : ContainerQPairQrealQreal*) : Void
-    fun bg_Container_QList_QPair_qreal__qreal____size_(_self_ : ContainerQListQPairQrealQreal*) : Int32
     fun bg_Container_QVector_unsigned_int___CONSTRUCT_() : ContainerQVectorUnsignedInt*
     fun bg_Container_QVector_unsigned_int__at_int(_self_ : ContainerQVectorUnsignedInt*, index : Int32) : UInt32
     fun bg_Container_QVector_unsigned_int__push_back_unsigned_int(_self_ : ContainerQVectorUnsignedInt*, value : UInt32) : Void
@@ -37289,14 +37277,6 @@ module Qt
     fun bg_Container_QVector_QRect__at_int(_self_ : ContainerQVectorQRect*, index : Int32) : QRect
     fun bg_Container_QVector_QRect__push_back_QRect(_self_ : ContainerQVectorQRect*, value : QRect) : Void
     fun bg_Container_QVector_QRect__size_(_self_ : ContainerQVectorQRect*) : Int32
-    fun bg_Container_QVector_QPair_double__QVariant_____CONSTRUCT_() : ContainerQVectorQPairDoubleQVariant*
-    fun bg_Container_QVector_QPair_double__QVariant____at_int(_self_ : ContainerQVectorQPairDoubleQVariant*, index : Int32) : ContainerQPairDoubleQVariant*
-    fun bg_Container_QVector_QPair_double__QVariant____push_back_QPair_double__QVariant_(_self_ : ContainerQVectorQPairDoubleQVariant*, value : ContainerQPairDoubleQVariant*) : Void
-    fun bg_Container_QVector_QPair_double__QVariant____size_(_self_ : ContainerQVectorQPairDoubleQVariant*) : Int32
-    fun bg_Container_QVector_QPair_double__QColor_____CONSTRUCT_() : ContainerQVectorQPairDoubleQColor*
-    fun bg_Container_QVector_QPair_double__QColor____at_int(_self_ : ContainerQVectorQPairDoubleQColor*, index : Int32) : ContainerQPairDoubleQColor*
-    fun bg_Container_QVector_QPair_double__QColor____push_back_QPair_double__QColor_(_self_ : ContainerQVectorQPairDoubleQColor*, value : ContainerQPairDoubleQColor*) : Void
-    fun bg_Container_QVector_QPair_double__QColor____size_(_self_ : ContainerQVectorQPairDoubleQColor*) : Int32
     fun bg_Container_QMap_QString__QVariant___CONSTRUCT_() : ContainerQMapQStringQVariant*
     fun bg_Container_QMap_QString__QVariant__size_(_self_ : ContainerQMapQStringQVariant*) : Int32
     fun bg_Container_QMap_QString__QVariant__contains_QString(_self_ : ContainerQMapQStringQVariant*, key : CrystalString) : Int32
@@ -37363,6 +37343,26 @@ module Qt
     fun bg_Container_QHash_int__QByteArray__Entries_size_(_self_ : Container_QHash_int__QByteArray__Entries*) : Int32
     fun bg_Container_QHash_int__QByteArray__Entries_key_int(_self_ : Container_QHash_int__QByteArray__Entries*, index : Int32) : Int32
     fun bg_Container_QHash_int__QByteArray__Entries_value_int(_self_ : Container_QHash_int__QByteArray__Entries*, index : Int32) : CrystalString
+    fun bg_Container_QList_QPair_QString__QString_____CONSTRUCT_() : ContainerQListQPairQStringQString*
+    fun bg_Container_QList_QPair_QString__QString____at_int(_self_ : ContainerQListQPairQStringQString*, index : Int32) : ContainerQPairQStringQString*
+    fun bg_Container_QList_QPair_QString__QString____push_back_QPair_QString__QString_(_self_ : ContainerQListQPairQStringQString*, value : ContainerQPairQStringQString*) : Void
+    fun bg_Container_QList_QPair_QString__QString____size_(_self_ : ContainerQListQPairQStringQString*) : Int32
+    fun bg_Container_QList_QPair_qreal__QPointF_____CONSTRUCT_() : ContainerQListQPairQrealQPointF*
+    fun bg_Container_QList_QPair_qreal__QPointF____at_int(_self_ : ContainerQListQPairQrealQPointF*, index : Int32) : ContainerQPairQrealQPointF*
+    fun bg_Container_QList_QPair_qreal__QPointF____push_back_QPair_qreal__QPointF_(_self_ : ContainerQListQPairQrealQPointF*, value : ContainerQPairQrealQPointF*) : Void
+    fun bg_Container_QList_QPair_qreal__QPointF____size_(_self_ : ContainerQListQPairQrealQPointF*) : Int32
+    fun bg_Container_QList_QPair_qreal__qreal_____CONSTRUCT_() : ContainerQListQPairQrealQreal*
+    fun bg_Container_QList_QPair_qreal__qreal____at_int(_self_ : ContainerQListQPairQrealQreal*, index : Int32) : ContainerQPairQrealQreal*
+    fun bg_Container_QList_QPair_qreal__qreal____push_back_QPair_qreal__qreal_(_self_ : ContainerQListQPairQrealQreal*, value : ContainerQPairQrealQreal*) : Void
+    fun bg_Container_QList_QPair_qreal__qreal____size_(_self_ : ContainerQListQPairQrealQreal*) : Int32
+    fun bg_Container_QVector_QPair_double__QVariant_____CONSTRUCT_() : ContainerQVectorQPairDoubleQVariant*
+    fun bg_Container_QVector_QPair_double__QVariant____at_int(_self_ : ContainerQVectorQPairDoubleQVariant*, index : Int32) : ContainerQPairDoubleQVariant*
+    fun bg_Container_QVector_QPair_double__QVariant____push_back_QPair_double__QVariant_(_self_ : ContainerQVectorQPairDoubleQVariant*, value : ContainerQPairDoubleQVariant*) : Void
+    fun bg_Container_QVector_QPair_double__QVariant____size_(_self_ : ContainerQVectorQPairDoubleQVariant*) : Int32
+    fun bg_Container_QVector_QPair_double__QColor_____CONSTRUCT_() : ContainerQVectorQPairDoubleQColor*
+    fun bg_Container_QVector_QPair_double__QColor____at_int(_self_ : ContainerQVectorQPairDoubleQColor*, index : Int32) : ContainerQPairDoubleQColor*
+    fun bg_Container_QVector_QPair_double__QColor____push_back_QPair_double__QColor_(_self_ : ContainerQVectorQPairDoubleQColor*, value : ContainerQPairDoubleQColor*) : Void
+    fun bg_Container_QVector_QPair_double__QColor____size_(_self_ : ContainerQVectorQPairDoubleQColor*) : Int32
   end
   @[BindgenWrapper("QListSpecialMethods<QString>")]
   class StringListMethods
@@ -40511,6 +40511,9 @@ module Qt
     
               # The meta-object of this class, built on first use.
               def self.bg_meta_object : Void*
+                # A subclass without meta members inherits this method, but has a
+                # class variable of its own: it shares this class's meta-object.
+                return \{{ @type }}.bg_meta_object unless self == \{{ @type }}
                 return @@bg_meta_object unless @@bg_meta_object.null?
     
                 \{% class_name = @type.name.stringify.split("::").last %}
@@ -95275,8 +95278,7 @@ module Qt
     end
     
     def initialize(pixmap : Pixmap)
-      BindgenHelper.keep_alive(pixmap)
-    result = Binding.bg_QIcon__CONSTRUCT_const_QPixmap_R(pixmap)
+      result = Binding.bg_QIcon__CONSTRUCT_const_QPixmap_R(pixmap)
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
     end
@@ -102792,6 +102794,9 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      # ***************************************************************************
+      # Inline functions
+      # ***************************************************************************
       def dev_type() : Int32
         Binding.bg_QPaintDeviceWindow_devType_SUPER_(@myself)
       end
@@ -103133,6 +103138,9 @@ module Qt
     Binding.bg_QObject_disconnectNotify_const_QMetaMethod_R(self, signal)
     end
     
+    # ***************************************************************************
+    # Inline functions
+    # ***************************************************************************
     @[BindgenWrapper]
     def dev_type() : Int32
       {% unless @type.annotation(BindgenWrapper) %}
@@ -105747,6 +105755,9 @@ module Qt
         Binding.bg_QObject_disconnectNotify_SUPER_const_QMetaMethod_R(@myself, signal)
       end
       
+      # ***************************************************************************
+      # Inline functions
+      # ***************************************************************************
       def dev_type() : Int32
         Binding.bg_QPdfWriter_devType_SUPER_(@myself)
       end
@@ -105871,6 +105882,9 @@ module Qt
       Binding.bg_QPdfWriter_dd_(self)
     end
     
+    # ***************************************************************************
+    # Inline functions
+    # ***************************************************************************
     @[BindgenWrapper]
     def dev_type() : Int32
       {% unless @type.annotation(BindgenWrapper) %}
@@ -134894,8 +134908,7 @@ module Qt
     end
     
     def add_action(icon : Icon, text : String) : Action?
-      BindgenHelper.keep_alive(icon)
-    Binding.bg_QActionGroup_addAction_const_QIcon_R_const_QString_R(self, icon, Qt::Converter::QString.wrap(text)).try {|ptr| Action.bg_discover(ptr) unless ptr.null?}
+      Binding.bg_QActionGroup_addAction_const_QIcon_R_const_QString_R(self, icon, Qt::Converter::QString.wrap(text)).try {|ptr| Action.bg_discover(ptr) unless ptr.null?}
     end
     
     def remove_action(a : Action) : Void
@@ -173895,7 +173908,8 @@ module Qt
     end
     
     def transformations=(transformations : Enumerable(GraphicsTransform)) : Void
-      Binding.bg_QGraphicsItem_setTransformations_const_QList_QGraphicsTransform_X__R(self, BindgenHelper.wrap_container(Container_QList_QGraphicsTransform_X_, transformations).to_unsafe)
+      BindgenHelper.keep_alive(transformations)
+    Binding.bg_QGraphicsItem_setTransformations_const_QList_QGraphicsTransform_X__R(self, BindgenHelper.wrap_container(Container_QList_QGraphicsTransform_X_, transformations).to_unsafe)
     end
     
     def transform_origin_point() : PointF
@@ -176032,7 +176046,8 @@ module Qt
     end
     
     def transformations=(transformations : Enumerable(GraphicsTransform)) : Void
-      Binding.bg_QGraphicsObject_setTransformations_const_QList_QGraphicsTransform_X__R(self, BindgenHelper.wrap_container(Container_QList_QGraphicsTransform_X_, transformations).to_unsafe)
+      BindgenHelper.keep_alive(transformations)
+    Binding.bg_QGraphicsObject_setTransformations_const_QList_QGraphicsTransform_X__R(self, BindgenHelper.wrap_container(Container_QList_QGraphicsTransform_X_, transformations).to_unsafe)
     end
     
     def transform_origin_point() : PointF
@@ -184738,7 +184753,6 @@ module Qt
     
     def remove_from_group(item : GraphicsItem) : Void
       Binding.bg_QGraphicsItemGroup_removeFromGroup_QGraphicsItem_X(self, (item.try(&.to_unsafe) || Pointer(Binding::QGraphicsItem).null))
-    BindgenHelper.release(item)
     end
     
     @[BindgenWrapper]
@@ -192459,7 +192473,8 @@ module Qt
     end
     
     def create_item_group(items : Enumerable(GraphicsItem)) : GraphicsItemGroup?
-      Binding.bg_QGraphicsScene_createItemGroup_const_QList_QGraphicsItem_X__R(self, BindgenHelper.wrap_container(Container_QList_QGraphicsItem_X_, items).to_unsafe).try {|ptr| GraphicsItemGroup.bg_discover(ptr) unless ptr.null?}
+      BindgenHelper.keep_alive(items)
+    Binding.bg_QGraphicsScene_createItemGroup_const_QList_QGraphicsItem_X__R(self, BindgenHelper.wrap_container(Container_QList_QGraphicsItem_X_, items).to_unsafe).try {|ptr| GraphicsItemGroup.bg_discover(ptr) unless ptr.null?}
     end
     
     def destroy_item_group(group : GraphicsItemGroup) : Void
@@ -203171,7 +203186,7 @@ module Qt
     {Binding.bg_QInputDialog_getInt_STATIC_QWidget_X_const_QString_R_const_QString_R_int_int_int_int_bool_X_Qt__WindowFlags((parent.try(&.to_unsafe) || Pointer(Binding::QWidget).null), Qt::Converter::QString.wrap(title), Qt::Converter::QString.wrap(label), value, min_value, max_value, step, pointerof(ok_), flags), ok_}
     end
     
-    def self.get_double(parent : Widget, title : String, label : String, value : Float64 = 0.0f64, min_value : Float64 = -2147480000.0f64, max_value : Float64 = 2147480000.0f64, decimals : Int32 = 1) : {Float64, Bool}
+    def self.get_double(parent : Widget, title : String, label : String, value : Float64 = 0.0f64, min_value : Float64 = -2147483647.0f64, max_value : Float64 = 2147483647.0f64, decimals : Int32 = 1) : {Float64, Bool}
       ok_ = BindgenHelper.zero_value(Bool)
     {Binding.bg_QInputDialog_getDouble_STATIC_QWidget_X_const_QString_R_const_QString_R_double_double_double_int_bool_X((parent.try(&.to_unsafe) || Pointer(Binding::QWidget).null), Qt::Converter::QString.wrap(title), Qt::Converter::QString.wrap(label), value, min_value, max_value, decimals, pointerof(ok_)), ok_}
     end
@@ -217049,8 +217064,7 @@ module Qt
     end
     
     def add_action(icon : Icon, text : String) : Action
-      BindgenHelper.keep_alive(icon)
-    Action.bg_discover(Binding.bg_QMenu_addAction_const_QIcon_R_const_QString_R(self, icon, Qt::Converter::QString.wrap(text)))
+      Action.bg_discover(Binding.bg_QMenu_addAction_const_QIcon_R_const_QString_R(self, icon, Qt::Converter::QString.wrap(text)))
     end
     
     def add_action(text : String, receiver : Object, member : UInt8*) : Action
@@ -217060,20 +217074,16 @@ module Qt
     
     def add_action(text : String, receiver : Object, member : UInt8*, shortcut : KeySequence) : Action
       BindgenHelper.keep_alive(receiver)
-    BindgenHelper.keep_alive(shortcut)
     Action.bg_discover(Binding.bg_QMenu_addAction_const_QString_R_const_QObject_X_const_char_X_const_QKeySequence_R(self, Qt::Converter::QString.wrap(text), (receiver.try(&.to_unsafe) || Pointer(Binding::QObject).null), member, shortcut))
     end
     
     def add_action(icon : Icon, text : String, receiver : Object, member : UInt8*) : Action
-      BindgenHelper.keep_alive(icon)
-    BindgenHelper.keep_alive(receiver)
+      BindgenHelper.keep_alive(receiver)
     Action.bg_discover(Binding.bg_QMenu_addAction_const_QIcon_R_const_QString_R_const_QObject_X_const_char_X(self, icon, Qt::Converter::QString.wrap(text), (receiver.try(&.to_unsafe) || Pointer(Binding::QObject).null), member))
     end
     
     def add_action(icon : Icon, text : String, receiver : Object, member : UInt8*, shortcut : KeySequence) : Action
-      BindgenHelper.keep_alive(icon)
-    BindgenHelper.keep_alive(receiver)
-    BindgenHelper.keep_alive(shortcut)
+      BindgenHelper.keep_alive(receiver)
     Action.bg_discover(Binding.bg_QMenu_addAction_const_QIcon_R_const_QString_R_const_QObject_X_const_char_X_const_QKeySequence_R(self, icon, Qt::Converter::QString.wrap(text), (receiver.try(&.to_unsafe) || Pointer(Binding::QObject).null), member, shortcut))
     end
     
@@ -248768,8 +248778,7 @@ module Qt
     end
     
     def add_action(icon : Icon, text : String) : Action?
-      BindgenHelper.keep_alive(icon)
-    Binding.bg_QToolBar_addAction_const_QIcon_R_const_QString_R(self, icon, Qt::Converter::QString.wrap(text)).try {|ptr| Action.bg_discover(ptr) unless ptr.null?}
+      Binding.bg_QToolBar_addAction_const_QIcon_R_const_QString_R(self, icon, Qt::Converter::QString.wrap(text)).try {|ptr| Action.bg_discover(ptr) unless ptr.null?}
     end
     
     def add_action(text : String, receiver : Object, member : UInt8*) : Action?
@@ -248778,8 +248787,7 @@ module Qt
     end
     
     def add_action(icon : Icon, text : String, receiver : Object, member : UInt8*) : Action?
-      BindgenHelper.keep_alive(icon)
-    BindgenHelper.keep_alive(receiver)
+      BindgenHelper.keep_alive(receiver)
     Binding.bg_QToolBar_addAction_const_QIcon_R_const_QString_R_const_QObject_X_const_char_X(self, icon, Qt::Converter::QString.wrap(text), (receiver.try(&.to_unsafe) || Pointer(Binding::QObject).null), member).try {|ptr| Action.bg_discover(ptr) unless ptr.null?}
     end
     
@@ -263225,9 +263233,7 @@ module Qt
     end
     
     def unregister_timers(object : Object) : Bool
-      result = Binding.bg_QAbstractEventDispatcher_unregisterTimers_QObject_X(self, (object.try(&.to_unsafe) || Pointer(Binding::QObject).null))
-    BindgenHelper.release(object)
-    result
+      Binding.bg_QAbstractEventDispatcher_unregisterTimers_QObject_X(self, (object.try(&.to_unsafe) || Pointer(Binding::QObject).null))
     end
     
     def registered_timers(object : Object) : Enumerable(EventDispatcherTimerInfo)
@@ -270770,129 +270776,6 @@ module Qt
     end
     
   end
-  @[BindgenWrapper("Container_QList_QPair_QString__QString___")]
-  class Container_QList_QPair_QString__QString___
-    include BindgenHelper::SequentialContainer(Tuple(String, String))
-    include QList(Tuple(String, String))
-    include BindgenHelper::Wrapper
-    
-    @unwrap : Binding::ContainerQListQPairQStringQString*
-    
-    def initialize()
-      result = Binding.bg_Container_QList_QPair_QString__QString_____CONSTRUCT_()
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    end
-    
-    def unsafe_at(index : Int32) : Tuple(String, String)
-      Container_QPair_QString__QString_.new(unwrap: Binding.bg_Container_QList_QPair_QString__QString____at_int(self, index)).to_tuple
-    end
-    
-    def push(value : Tuple(String, String)) : Void
-      Binding.bg_Container_QList_QPair_QString__QString____push_back_QPair_QString__QString_(self, Container_QPair_QString__QString_.from(value).to_unsafe)
-    end
-    
-    def size() : Int32
-      Binding.bg_Container_QList_QPair_QString__QString____size_(self)
-    end
-    
-    # Wraps the object at *unwrap*: in the Crystal object which constructed
-    # it, or in the wrapper class of its dynamic type, see `#to?`.
-    def self.bg_discover(unwrap : Binding::ContainerQListQPairQStringQString*) : Container_QList_QPair_QString__QString___
-      BindgenHelper.crystal_object(unwrap, Container_QList_QPair_QString__QString___) || Container_QList_QPair_QString__QString___.new(unwrap: unwrap)
-    end
-    
-    def to_unsafe
-      @unwrap
-    end
-    def initialize(unwrap : Binding::ContainerQListQPairQStringQString*)
-      result = unwrap
-    @unwrap = result
-    end
-    
-  end
-  @[BindgenWrapper("Container_QList_QPair_qreal__QPointF___")]
-  class Container_QList_QPair_qreal__QPointF___
-    include BindgenHelper::SequentialContainer(Tuple(Float64, PointF))
-    include QList(Tuple(Float64, PointF))
-    include BindgenHelper::Wrapper
-    
-    @unwrap : Binding::ContainerQListQPairQrealQPointF*
-    
-    def initialize()
-      result = Binding.bg_Container_QList_QPair_qreal__QPointF_____CONSTRUCT_()
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    end
-    
-    def unsafe_at(index : Int32) : Tuple(Float64, PointF)
-      Container_QPair_qreal__QPointF_.new(unwrap: Binding.bg_Container_QList_QPair_qreal__QPointF____at_int(self, index)).to_tuple
-    end
-    
-    def push(value : Tuple(Float64, PointF)) : Void
-      Binding.bg_Container_QList_QPair_qreal__QPointF____push_back_QPair_qreal__QPointF_(self, Container_QPair_qreal__QPointF_.from(value).to_unsafe)
-    end
-    
-    def size() : Int32
-      Binding.bg_Container_QList_QPair_qreal__QPointF____size_(self)
-    end
-    
-    # Wraps the object at *unwrap*: in the Crystal object which constructed
-    # it, or in the wrapper class of its dynamic type, see `#to?`.
-    def self.bg_discover(unwrap : Binding::ContainerQListQPairQrealQPointF*) : Container_QList_QPair_qreal__QPointF___
-      BindgenHelper.crystal_object(unwrap, Container_QList_QPair_qreal__QPointF___) || Container_QList_QPair_qreal__QPointF___.new(unwrap: unwrap)
-    end
-    
-    def to_unsafe
-      @unwrap
-    end
-    def initialize(unwrap : Binding::ContainerQListQPairQrealQPointF*)
-      result = unwrap
-    @unwrap = result
-    end
-    
-  end
-  @[BindgenWrapper("Container_QList_QPair_qreal__qreal___")]
-  class Container_QList_QPair_qreal__qreal___
-    include BindgenHelper::SequentialContainer(Tuple(Float64, Float64))
-    include QList(Tuple(Float64, Float64))
-    include BindgenHelper::Wrapper
-    
-    @unwrap : Binding::ContainerQListQPairQrealQreal*
-    
-    def initialize()
-      result = Binding.bg_Container_QList_QPair_qreal__qreal_____CONSTRUCT_()
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    end
-    
-    def unsafe_at(index : Int32) : Tuple(Float64, Float64)
-      Container_QPair_qreal__qreal_.new(unwrap: Binding.bg_Container_QList_QPair_qreal__qreal____at_int(self, index)).to_tuple
-    end
-    
-    def push(value : Tuple(Float64, Float64)) : Void
-      Binding.bg_Container_QList_QPair_qreal__qreal____push_back_QPair_qreal__qreal_(self, Container_QPair_qreal__qreal_.from(value).to_unsafe)
-    end
-    
-    def size() : Int32
-      Binding.bg_Container_QList_QPair_qreal__qreal____size_(self)
-    end
-    
-    # Wraps the object at *unwrap*: in the Crystal object which constructed
-    # it, or in the wrapper class of its dynamic type, see `#to?`.
-    def self.bg_discover(unwrap : Binding::ContainerQListQPairQrealQreal*) : Container_QList_QPair_qreal__qreal___
-      BindgenHelper.crystal_object(unwrap, Container_QList_QPair_qreal__qreal___) || Container_QList_QPair_qreal__qreal___.new(unwrap: unwrap)
-    end
-    
-    def to_unsafe
-      @unwrap
-    end
-    def initialize(unwrap : Binding::ContainerQListQPairQrealQreal*)
-      result = unwrap
-    @unwrap = result
-    end
-    
-  end
   @[BindgenWrapper("Container_QVector_unsigned_int_")]
   class Container_QVector_unsigned_int_
     include BindgenHelper::SequentialContainer(UInt32)
@@ -272069,88 +271952,6 @@ module Qt
     end
     
   end
-  @[BindgenWrapper("Container_QVector_QPair_double__QVariant___")]
-  class Container_QVector_QPair_double__QVariant___
-    include BindgenHelper::SequentialContainer(Tuple(Float64, Variant))
-    include QVector(Tuple(Float64, Variant))
-    include BindgenHelper::Wrapper
-    
-    @unwrap : Binding::ContainerQVectorQPairDoubleQVariant*
-    
-    def initialize()
-      result = Binding.bg_Container_QVector_QPair_double__QVariant_____CONSTRUCT_()
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    end
-    
-    def unsafe_at(index : Int32) : Tuple(Float64, Variant)
-      Container_QPair_double__QVariant_.new(unwrap: Binding.bg_Container_QVector_QPair_double__QVariant____at_int(self, index)).to_tuple
-    end
-    
-    def push(value : Tuple(Float64, Variant)) : Void
-      Binding.bg_Container_QVector_QPair_double__QVariant____push_back_QPair_double__QVariant_(self, Container_QPair_double__QVariant_.from(value).to_unsafe)
-    end
-    
-    def size() : Int32
-      Binding.bg_Container_QVector_QPair_double__QVariant____size_(self)
-    end
-    
-    # Wraps the object at *unwrap*: in the Crystal object which constructed
-    # it, or in the wrapper class of its dynamic type, see `#to?`.
-    def self.bg_discover(unwrap : Binding::ContainerQVectorQPairDoubleQVariant*) : Container_QVector_QPair_double__QVariant___
-      BindgenHelper.crystal_object(unwrap, Container_QVector_QPair_double__QVariant___) || Container_QVector_QPair_double__QVariant___.new(unwrap: unwrap)
-    end
-    
-    def to_unsafe
-      @unwrap
-    end
-    def initialize(unwrap : Binding::ContainerQVectorQPairDoubleQVariant*)
-      result = unwrap
-    @unwrap = result
-    end
-    
-  end
-  @[BindgenWrapper("Container_QVector_QPair_double__QColor___")]
-  class Container_QVector_QPair_double__QColor___
-    include BindgenHelper::SequentialContainer(Tuple(Float64, Color))
-    include QVector(Tuple(Float64, Color))
-    include BindgenHelper::Wrapper
-    
-    @unwrap : Binding::ContainerQVectorQPairDoubleQColor*
-    
-    def initialize()
-      result = Binding.bg_Container_QVector_QPair_double__QColor_____CONSTRUCT_()
-    @unwrap = result
-    BindgenHelper.set_crystal_object(result, self)
-    end
-    
-    def unsafe_at(index : Int32) : Tuple(Float64, Color)
-      Container_QPair_double__QColor_.new(unwrap: Binding.bg_Container_QVector_QPair_double__QColor____at_int(self, index)).to_tuple
-    end
-    
-    def push(value : Tuple(Float64, Color)) : Void
-      Binding.bg_Container_QVector_QPair_double__QColor____push_back_QPair_double__QColor_(self, Container_QPair_double__QColor_.from(value).to_unsafe)
-    end
-    
-    def size() : Int32
-      Binding.bg_Container_QVector_QPair_double__QColor____size_(self)
-    end
-    
-    # Wraps the object at *unwrap*: in the Crystal object which constructed
-    # it, or in the wrapper class of its dynamic type, see `#to?`.
-    def self.bg_discover(unwrap : Binding::ContainerQVectorQPairDoubleQColor*) : Container_QVector_QPair_double__QColor___
-      BindgenHelper.crystal_object(unwrap, Container_QVector_QPair_double__QColor___) || Container_QVector_QPair_double__QColor___.new(unwrap: unwrap)
-    end
-    
-    def to_unsafe
-      @unwrap
-    end
-    def initialize(unwrap : Binding::ContainerQVectorQPairDoubleQColor*)
-      result = unwrap
-    @unwrap = result
-    end
-    
-  end
   @[BindgenWrapper("Container_QMap_QString__QVariant_")]
   class Container_QMap_QString__QVariant_
     include BindgenHelper::AssociativeContainer(String, Variant)
@@ -272746,6 +272547,211 @@ module Qt
       @unwrap
     end
     def initialize(unwrap : Binding::ContainerQHashIntQByteArray*)
+      result = unwrap
+    @unwrap = result
+    end
+    
+  end
+  @[BindgenWrapper("Container_QList_QPair_QString__QString___")]
+  class Container_QList_QPair_QString__QString___
+    include BindgenHelper::SequentialContainer(Tuple(String, String))
+    include QList(Tuple(String, String))
+    include BindgenHelper::Wrapper
+    
+    @unwrap : Binding::ContainerQListQPairQStringQString*
+    
+    def initialize()
+      result = Binding.bg_Container_QList_QPair_QString__QString_____CONSTRUCT_()
+    @unwrap = result
+    BindgenHelper.set_crystal_object(result, self)
+    end
+    
+    def unsafe_at(index : Int32) : Tuple(String, String)
+      Container_QPair_QString__QString_.new(unwrap: Binding.bg_Container_QList_QPair_QString__QString____at_int(self, index)).to_tuple
+    end
+    
+    def push(value : Tuple(String, String)) : Void
+      Binding.bg_Container_QList_QPair_QString__QString____push_back_QPair_QString__QString_(self, Container_QPair_QString__QString_.from(value).to_unsafe)
+    end
+    
+    def size() : Int32
+      Binding.bg_Container_QList_QPair_QString__QString____size_(self)
+    end
+    
+    # Wraps the object at *unwrap*: in the Crystal object which constructed
+    # it, or in the wrapper class of its dynamic type, see `#to?`.
+    def self.bg_discover(unwrap : Binding::ContainerQListQPairQStringQString*) : Container_QList_QPair_QString__QString___
+      BindgenHelper.crystal_object(unwrap, Container_QList_QPair_QString__QString___) || Container_QList_QPair_QString__QString___.new(unwrap: unwrap)
+    end
+    
+    def to_unsafe
+      @unwrap
+    end
+    def initialize(unwrap : Binding::ContainerQListQPairQStringQString*)
+      result = unwrap
+    @unwrap = result
+    end
+    
+  end
+  @[BindgenWrapper("Container_QList_QPair_qreal__QPointF___")]
+  class Container_QList_QPair_qreal__QPointF___
+    include BindgenHelper::SequentialContainer(Tuple(Float64, PointF))
+    include QList(Tuple(Float64, PointF))
+    include BindgenHelper::Wrapper
+    
+    @unwrap : Binding::ContainerQListQPairQrealQPointF*
+    
+    def initialize()
+      result = Binding.bg_Container_QList_QPair_qreal__QPointF_____CONSTRUCT_()
+    @unwrap = result
+    BindgenHelper.set_crystal_object(result, self)
+    end
+    
+    def unsafe_at(index : Int32) : Tuple(Float64, PointF)
+      Container_QPair_qreal__QPointF_.new(unwrap: Binding.bg_Container_QList_QPair_qreal__QPointF____at_int(self, index)).to_tuple
+    end
+    
+    def push(value : Tuple(Float64, PointF)) : Void
+      Binding.bg_Container_QList_QPair_qreal__QPointF____push_back_QPair_qreal__QPointF_(self, Container_QPair_qreal__QPointF_.from(value).to_unsafe)
+    end
+    
+    def size() : Int32
+      Binding.bg_Container_QList_QPair_qreal__QPointF____size_(self)
+    end
+    
+    # Wraps the object at *unwrap*: in the Crystal object which constructed
+    # it, or in the wrapper class of its dynamic type, see `#to?`.
+    def self.bg_discover(unwrap : Binding::ContainerQListQPairQrealQPointF*) : Container_QList_QPair_qreal__QPointF___
+      BindgenHelper.crystal_object(unwrap, Container_QList_QPair_qreal__QPointF___) || Container_QList_QPair_qreal__QPointF___.new(unwrap: unwrap)
+    end
+    
+    def to_unsafe
+      @unwrap
+    end
+    def initialize(unwrap : Binding::ContainerQListQPairQrealQPointF*)
+      result = unwrap
+    @unwrap = result
+    end
+    
+  end
+  @[BindgenWrapper("Container_QList_QPair_qreal__qreal___")]
+  class Container_QList_QPair_qreal__qreal___
+    include BindgenHelper::SequentialContainer(Tuple(Float64, Float64))
+    include QList(Tuple(Float64, Float64))
+    include BindgenHelper::Wrapper
+    
+    @unwrap : Binding::ContainerQListQPairQrealQreal*
+    
+    def initialize()
+      result = Binding.bg_Container_QList_QPair_qreal__qreal_____CONSTRUCT_()
+    @unwrap = result
+    BindgenHelper.set_crystal_object(result, self)
+    end
+    
+    def unsafe_at(index : Int32) : Tuple(Float64, Float64)
+      Container_QPair_qreal__qreal_.new(unwrap: Binding.bg_Container_QList_QPair_qreal__qreal____at_int(self, index)).to_tuple
+    end
+    
+    def push(value : Tuple(Float64, Float64)) : Void
+      Binding.bg_Container_QList_QPair_qreal__qreal____push_back_QPair_qreal__qreal_(self, Container_QPair_qreal__qreal_.from(value).to_unsafe)
+    end
+    
+    def size() : Int32
+      Binding.bg_Container_QList_QPair_qreal__qreal____size_(self)
+    end
+    
+    # Wraps the object at *unwrap*: in the Crystal object which constructed
+    # it, or in the wrapper class of its dynamic type, see `#to?`.
+    def self.bg_discover(unwrap : Binding::ContainerQListQPairQrealQreal*) : Container_QList_QPair_qreal__qreal___
+      BindgenHelper.crystal_object(unwrap, Container_QList_QPair_qreal__qreal___) || Container_QList_QPair_qreal__qreal___.new(unwrap: unwrap)
+    end
+    
+    def to_unsafe
+      @unwrap
+    end
+    def initialize(unwrap : Binding::ContainerQListQPairQrealQreal*)
+      result = unwrap
+    @unwrap = result
+    end
+    
+  end
+  @[BindgenWrapper("Container_QVector_QPair_double__QVariant___")]
+  class Container_QVector_QPair_double__QVariant___
+    include BindgenHelper::SequentialContainer(Tuple(Float64, Variant))
+    include QVector(Tuple(Float64, Variant))
+    include BindgenHelper::Wrapper
+    
+    @unwrap : Binding::ContainerQVectorQPairDoubleQVariant*
+    
+    def initialize()
+      result = Binding.bg_Container_QVector_QPair_double__QVariant_____CONSTRUCT_()
+    @unwrap = result
+    BindgenHelper.set_crystal_object(result, self)
+    end
+    
+    def unsafe_at(index : Int32) : Tuple(Float64, Variant)
+      Container_QPair_double__QVariant_.new(unwrap: Binding.bg_Container_QVector_QPair_double__QVariant____at_int(self, index)).to_tuple
+    end
+    
+    def push(value : Tuple(Float64, Variant)) : Void
+      Binding.bg_Container_QVector_QPair_double__QVariant____push_back_QPair_double__QVariant_(self, Container_QPair_double__QVariant_.from(value).to_unsafe)
+    end
+    
+    def size() : Int32
+      Binding.bg_Container_QVector_QPair_double__QVariant____size_(self)
+    end
+    
+    # Wraps the object at *unwrap*: in the Crystal object which constructed
+    # it, or in the wrapper class of its dynamic type, see `#to?`.
+    def self.bg_discover(unwrap : Binding::ContainerQVectorQPairDoubleQVariant*) : Container_QVector_QPair_double__QVariant___
+      BindgenHelper.crystal_object(unwrap, Container_QVector_QPair_double__QVariant___) || Container_QVector_QPair_double__QVariant___.new(unwrap: unwrap)
+    end
+    
+    def to_unsafe
+      @unwrap
+    end
+    def initialize(unwrap : Binding::ContainerQVectorQPairDoubleQVariant*)
+      result = unwrap
+    @unwrap = result
+    end
+    
+  end
+  @[BindgenWrapper("Container_QVector_QPair_double__QColor___")]
+  class Container_QVector_QPair_double__QColor___
+    include BindgenHelper::SequentialContainer(Tuple(Float64, Color))
+    include QVector(Tuple(Float64, Color))
+    include BindgenHelper::Wrapper
+    
+    @unwrap : Binding::ContainerQVectorQPairDoubleQColor*
+    
+    def initialize()
+      result = Binding.bg_Container_QVector_QPair_double__QColor_____CONSTRUCT_()
+    @unwrap = result
+    BindgenHelper.set_crystal_object(result, self)
+    end
+    
+    def unsafe_at(index : Int32) : Tuple(Float64, Color)
+      Container_QPair_double__QColor_.new(unwrap: Binding.bg_Container_QVector_QPair_double__QColor____at_int(self, index)).to_tuple
+    end
+    
+    def push(value : Tuple(Float64, Color)) : Void
+      Binding.bg_Container_QVector_QPair_double__QColor____push_back_QPair_double__QColor_(self, Container_QPair_double__QColor_.from(value).to_unsafe)
+    end
+    
+    def size() : Int32
+      Binding.bg_Container_QVector_QPair_double__QColor____size_(self)
+    end
+    
+    # Wraps the object at *unwrap*: in the Crystal object which constructed
+    # it, or in the wrapper class of its dynamic type, see `#to?`.
+    def self.bg_discover(unwrap : Binding::ContainerQVectorQPairDoubleQColor*) : Container_QVector_QPair_double__QColor___
+      BindgenHelper.crystal_object(unwrap, Container_QVector_QPair_double__QColor___) || Container_QVector_QPair_double__QColor___.new(unwrap: unwrap)
+    end
+    
+    def to_unsafe
+      @unwrap
+    end
+    def initialize(unwrap : Binding::ContainerQVectorQPairDoubleQColor*)
       result = unwrap
     @unwrap = result
     end

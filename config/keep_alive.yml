@@ -2,6 +2,11 @@
 # Qt then refers to from memory the GC doesn't scan.  Their wrappers pass these
 # arguments to `BindgenHelper.keep_alive`, so the GC doesn't destroy objects Qt
 # still uses.
+# `true` keeps every object argument but those passed by `const` reference, which
+# C++ copies.  A list of objects (`const QList<QStandardItem *> &`) is passed that
+# way too, so its rules give the index of the argument; src/qt5/keep_alive.cr
+# keeps the objects of the list, and those of the methods taking one by value,
+# like `QWidget::addActions`, which no rule selects.
 # `release:` marks the methods handing such an object back, which C++ stops
 # using without deleting it: their wrappers pass it to `BindgenHelper.release`,
 # so the GC may collect it again.  `Qt::BindgenHelper.release(object)` does so
@@ -197,6 +202,7 @@ QGraphicsView:
 QGraphicsScene:
   keep_alive:
     "^add(Item|Widget)$": [0]
+    "^createItemGroup$": [0]
     "^setStyle$": true
   release:
     "^removeItem$": true
@@ -204,6 +210,7 @@ QGraphicsItem:
   keep_alive:
     "^installSceneEventFilter$": true
     "^set(GraphicsEffect|Group)$": true
+    "^setTransformations$": [0]
   # No release of removeSceneEventFilter: a filter is often installed on several items
 QGraphicsItemGroup:
   keep_alive:
@@ -245,13 +252,15 @@ QGraphicsTextItem:
     "^setDocument$": true
 QStandardItemModel:
   keep_alive:
-    "^(append|insert)(Row|Column)$": true
+    "^append(Row|Column)$": [0]
+    "^insert(Row|Column)$": [1]
     "^set(Item|HorizontalHeaderItem|VerticalHeaderItem|ItemPrototype)$": true
   release:
     "^take(Item|HorizontalHeaderItem|VerticalHeaderItem)$": true # takeRow and takeColumn return lists, which no rule releases
 QStandardItem:
   keep_alive:
-    "^(append|insert)(Row|Rows|Column)$": true
+    "^append(Row|Rows|Column)$": [0]
+    "^insert(Row|Rows|Column)$": [1]
     "^setChild$": true
   release:
     "^takeChild$": true # takeRow and takeColumn return lists, which no rule releases
@@ -278,7 +287,8 @@ QTreeView:
     "^setHeader$": true
 QTreeWidget:
   keep_alive:
-    "^(add|insert)TopLevelItems?$": true
+    "^addTopLevelItems?$": [0]
+    "^insertTopLevelItems?$": [1]
     "^setHeaderItem$": true
     "^setItemWidget$": [2]
   release:
@@ -286,7 +296,8 @@ QTreeWidget:
 QTreeWidgetItem:
   parent_arguments: [parent, treeview] # The tree or item given to the constructor owns the item, like a QObject parent
   keep_alive:
-    "^(add|insert)Child(ren)?$": true
+    "^addChild(ren)?$": [0]
+    "^insertChild(ren)?$": [1]
   release:
     "^takeChild$": true # takeChildren returns a list, which no rule releases
     "^removeChild$": true

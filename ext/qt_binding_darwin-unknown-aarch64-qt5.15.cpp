@@ -8,7 +8,7 @@
 #include <meta_helper.hpp>
 #include <cbor_helper.hpp>
 
-typedef BindgenMapEntries<QHash<int, QByteArray>> Container_QHash_int__QByteArray__Entries;
+typedef QVector<QPair<double, QColor> > Container_QVector_QPair_double__QColor___;
 // Meta-object conversions of the converted value types, see BindgenMeta of the Crystal glue.
 extern "C" int32_t bg_qt_meta_from_QChar(void *bg_slot) {
   return static_cast<int32_t>((*static_cast<const QChar *>(bg_slot)).unicode());
@@ -119,6 +119,11 @@ extern "C" void bg_qt_meta_register_types() {
   qRegisterMetaType<QHash<QString, QVariant>>("QHash<QString, QVariant>");
   qRegisterMetaType<QHash<int, QByteArray>>("QHash<int, QByteArray>");
 }
+typedef QVector<QPair<double, QVariant> > Container_QVector_QPair_double__QVariant___;
+typedef QList<QPair<qreal, qreal> > Container_QList_QPair_qreal__qreal___;
+typedef QList<QPair<qreal, QPointF> > Container_QList_QPair_qreal__QPointF___;
+typedef QList<QPair<QString, QString> > Container_QList_QPair_QString__QString___;
+typedef BindgenMapEntries<QHash<int, QByteArray>> Container_QHash_int__QByteArray__Entries;
 typedef QHash<int, QByteArray> Container_QHash_int__QByteArray_;
 typedef BindgenMapEntries<QHash<QString, QVariant>> Container_QHash_QString__QVariant__Entries;
 typedef QHash<QString, QVariant> Container_QHash_QString__QVariant_;
@@ -132,8 +137,6 @@ typedef BindgenMapEntries<QMap<int, QVariant>> Container_QMap_int__QVariant__Ent
 typedef QMap<int, QVariant> Container_QMap_int__QVariant_;
 typedef BindgenMapEntries<QMap<QString, QVariant>> Container_QMap_QString__QVariant__Entries;
 typedef QMap<QString, QVariant> Container_QMap_QString__QVariant_;
-typedef QVector<QPair<double, QColor> > Container_QVector_QPair_double__QColor___;
-typedef QVector<QPair<double, QVariant> > Container_QVector_QPair_double__QVariant___;
 typedef QVector<QRect> Container_QVector_QRect_;
 typedef QVector<QRectF> Container_QVector_QRectF_;
 typedef QVector<QLine> Container_QVector_QLine_;
@@ -154,9 +157,6 @@ typedef QVector<QCborValue> Container_QVector_QCborValue_;
 typedef QVector<QTimeZone::OffsetData> Container_QVector_QTimeZone__OffsetData_;
 typedef QVector<int> Container_QVector_int_;
 typedef QVector<unsigned int> Container_QVector_unsigned_int_;
-typedef QList<QPair<qreal, qreal> > Container_QList_QPair_qreal__qreal___;
-typedef QList<QPair<qreal, QPointF> > Container_QList_QPair_qreal__QPointF___;
-typedef QList<QPair<QString, QString> > Container_QList_QPair_QString__QString___;
 typedef QList<QWizard::WizardButton> Container_QList_QWizard__WizardButton_;
 typedef QList<QUndoStack *> Container_QList_QUndoStack_X_;
 typedef QList<QTreeWidgetItem *> Container_QList_QTreeWidgetItem_X_;
@@ -3987,11 +3987,11 @@ extern "C" QPersistentModelIndex * bg_QPersistentModelIndex__CONSTRUCT_() {
 }
 
 extern "C" QPersistentModelIndex * bg_QPersistentModelIndex__CONSTRUCT_const_QModelIndex_R(const QModelIndex & index) {
-  return bindgen_depends_on(new (UseGC) CrystalGCWrapper<QPersistentModelIndex>(index), {&index});
+  return new (UseGC) CrystalGCWrapper<QPersistentModelIndex>(index);
 }
 
 extern "C" QPersistentModelIndex * bg_QPersistentModelIndex__COPY_const_QPersistentModelIndex_R(const QPersistentModelIndex & other) {
-  return bindgen_depends_on(new (UseGC) CrystalGCWrapper<QPersistentModelIndex>(other), {&other});
+  return new (UseGC) CrystalGCWrapper<QPersistentModelIndex>(other);
 }
 
 extern "C" bool bg_QPersistentModelIndex__OPERATOR_lt_const_QPersistentModelIndex_R(QPersistentModelIndex * _self_, const QPersistentModelIndex & other) {
@@ -17871,7 +17871,7 @@ extern "C" QItemSelectionRange * bg_QItemSelectionRange__CONSTRUCT_() {
 }
 
 extern "C" QItemSelectionRange * bg_QItemSelectionRange__COPY_const_QItemSelectionRange_R(const QItemSelectionRange & other) {
-  return bindgen_depends_on(new (UseGC) CrystalGCWrapper<QItemSelectionRange>(other), {&other});
+  return new (UseGC) CrystalGCWrapper<QItemSelectionRange>(other);
 }
 
 extern "C" QItemSelectionRange * bg_QItemSelectionRange__OPERATOR_assign_const_QItemSelectionRange_R(QItemSelectionRange * _self_, const QItemSelectionRange & other) {
@@ -17879,11 +17879,11 @@ extern "C" QItemSelectionRange * bg_QItemSelectionRange__OPERATOR_assign_const_Q
 }
 
 extern "C" QItemSelectionRange * bg_QItemSelectionRange__CONSTRUCT_const_QModelIndex_R_const_QModelIndex_R(const QModelIndex & topL, const QModelIndex & bottomR) {
-  return bindgen_depends_on(new (UseGC) CrystalGCWrapper<QItemSelectionRange>(topL, bottomR), {&topL, &bottomR});
+  return new (UseGC) CrystalGCWrapper<QItemSelectionRange>(topL, bottomR);
 }
 
 extern "C" QItemSelectionRange * bg_QItemSelectionRange__CONSTRUCT_const_QModelIndex_R(const QModelIndex & index) {
-  return bindgen_depends_on(new (UseGC) CrystalGCWrapper<QItemSelectionRange>(index), {&index});
+  return new (UseGC) CrystalGCWrapper<QItemSelectionRange>(index);
 }
 
 extern "C" void bg_QItemSelectionRange_swap_QItemSelectionRange_R(QItemSelectionRange * _self_, QItemSelectionRange & other) {
@@ -18345,7 +18345,7 @@ extern "C" QItemSelection * bg_QItemSelection__CONSTRUCT_() {
 }
 
 extern "C" QItemSelection * bg_QItemSelection__CONSTRUCT_const_QModelIndex_R_const_QModelIndex_R(const QModelIndex & topLeft, const QModelIndex & bottomRight) {
-  return bindgen_depends_on(new (UseGC) CrystalGCWrapper<QItemSelection>(topLeft, bottomRight), {&topLeft, &bottomRight});
+  return new (UseGC) CrystalGCWrapper<QItemSelection>(topLeft, bottomRight);
 }
 
 extern "C" void bg_QItemSelection_select_const_QModelIndex_R_const_QModelIndex_R(QItemSelection * _self_, const QModelIndex & topLeft, const QModelIndex & bottomRight) {
@@ -18369,7 +18369,7 @@ extern "C" void bg_QItemSelection_split_STATIC_const_QItemSelectionRange_R_const
 }
 
 extern "C" QItemSelection * bg_QItemSelection__COPY_const_QItemSelection_R(const QItemSelection & unnamed_arg_0) {
-  return bindgen_depends_on(new (UseGC) CrystalGCWrapper<QItemSelection>(unnamed_arg_0), {&unnamed_arg_0});
+  return new (UseGC) CrystalGCWrapper<QItemSelection>(unnamed_arg_0);
 }
 
 extern "C" QItemSelection * bg_QItemSelection__OPERATOR_assign_const_QItemSelection_R(QItemSelection * _self_, const QItemSelection & unnamed_arg_0) {
@@ -146483,7 +146483,7 @@ extern "C" void bg_QTreeView_currentChanged_SUPER_const_QModelIndex_R_const_QMod
 }
 
 extern "C" QTreeWidgetItemIterator * bg_QTreeWidgetItemIterator__COPY_const_QTreeWidgetItemIterator_R(const QTreeWidgetItemIterator & it) {
-  return bindgen_depends_on(new (UseGC) CrystalGCWrapper<QTreeWidgetItemIterator>(it), {&it});
+  return new (UseGC) CrystalGCWrapper<QTreeWidgetItemIterator>(it);
 }
 
 extern "C" QTreeWidgetItemIterator * bg_QTreeWidgetItemIterator__CONSTRUCT_QTreeWidget_X(QTreeWidget * widget) {
@@ -153135,54 +153135,6 @@ extern "C" int bg_Container_QList_QWizard__WizardButton__size_(Container_QList_Q
   return _self_->size();
 }
 
-extern "C" Container_QList_QPair_QString__QString___ * bg_Container_QList_QPair_QString__QString_____CONSTRUCT_() {
-  return new (UseGC) CrystalGCWrapper<Container_QList_QPair_QString__QString___>();
-}
-
-extern "C" Container_QPair_QString__QString_ * bg_Container_QList_QPair_QString__QString____at_int(Container_QList_QPair_QString__QString___ * _self_, int index) {
-  return new (UseGC, bindgen_gc_finalizer<Container_QPair_QString__QString_>()) Container_QPair_QString__QString_ (_self_->at(index));
-}
-
-extern "C" void bg_Container_QList_QPair_QString__QString____push_back_QPair_QString__QString_(Container_QList_QPair_QString__QString___ * _self_, Container_QPair_QString__QString_ * value) {
-  _self_->push_back(*(value));
-}
-
-extern "C" int bg_Container_QList_QPair_QString__QString____size_(Container_QList_QPair_QString__QString___ * _self_) {
-  return _self_->size();
-}
-
-extern "C" Container_QList_QPair_qreal__QPointF___ * bg_Container_QList_QPair_qreal__QPointF_____CONSTRUCT_() {
-  return new (UseGC) CrystalGCWrapper<Container_QList_QPair_qreal__QPointF___>();
-}
-
-extern "C" Container_QPair_qreal__QPointF_ * bg_Container_QList_QPair_qreal__QPointF____at_int(Container_QList_QPair_qreal__QPointF___ * _self_, int index) {
-  return new (UseGC, bindgen_gc_finalizer<Container_QPair_qreal__QPointF_>()) Container_QPair_qreal__QPointF_ (_self_->at(index));
-}
-
-extern "C" void bg_Container_QList_QPair_qreal__QPointF____push_back_QPair_qreal__QPointF_(Container_QList_QPair_qreal__QPointF___ * _self_, Container_QPair_qreal__QPointF_ * value) {
-  _self_->push_back(*(value));
-}
-
-extern "C" int bg_Container_QList_QPair_qreal__QPointF____size_(Container_QList_QPair_qreal__QPointF___ * _self_) {
-  return _self_->size();
-}
-
-extern "C" Container_QList_QPair_qreal__qreal___ * bg_Container_QList_QPair_qreal__qreal_____CONSTRUCT_() {
-  return new (UseGC) CrystalGCWrapper<Container_QList_QPair_qreal__qreal___>();
-}
-
-extern "C" Container_QPair_qreal__qreal_ * bg_Container_QList_QPair_qreal__qreal____at_int(Container_QList_QPair_qreal__qreal___ * _self_, int index) {
-  return new (UseGC, bindgen_gc_finalizer<Container_QPair_qreal__qreal_>()) Container_QPair_qreal__qreal_ (_self_->at(index));
-}
-
-extern "C" void bg_Container_QList_QPair_qreal__qreal____push_back_QPair_qreal__qreal_(Container_QList_QPair_qreal__qreal___ * _self_, Container_QPair_qreal__qreal_ * value) {
-  _self_->push_back(*(value));
-}
-
-extern "C" int bg_Container_QList_QPair_qreal__qreal____size_(Container_QList_QPair_qreal__qreal___ * _self_) {
-  return _self_->size();
-}
-
 extern "C" Container_QVector_unsigned_int_ * bg_Container_QVector_unsigned_int___CONSTRUCT_() {
   return new (UseGC) CrystalGCWrapper<Container_QVector_unsigned_int_>();
 }
@@ -153503,38 +153455,6 @@ extern "C" int bg_Container_QVector_QRect__size_(Container_QVector_QRect_ * _sel
   return _self_->size();
 }
 
-extern "C" Container_QVector_QPair_double__QVariant___ * bg_Container_QVector_QPair_double__QVariant_____CONSTRUCT_() {
-  return new (UseGC) CrystalGCWrapper<Container_QVector_QPair_double__QVariant___>();
-}
-
-extern "C" Container_QPair_double__QVariant_ * bg_Container_QVector_QPair_double__QVariant____at_int(Container_QVector_QPair_double__QVariant___ * _self_, int index) {
-  return new (UseGC, bindgen_gc_finalizer<Container_QPair_double__QVariant_>()) Container_QPair_double__QVariant_ (_self_->at(index));
-}
-
-extern "C" void bg_Container_QVector_QPair_double__QVariant____push_back_QPair_double__QVariant_(Container_QVector_QPair_double__QVariant___ * _self_, Container_QPair_double__QVariant_ * value) {
-  _self_->push_back(*(value));
-}
-
-extern "C" int bg_Container_QVector_QPair_double__QVariant____size_(Container_QVector_QPair_double__QVariant___ * _self_) {
-  return _self_->size();
-}
-
-extern "C" Container_QVector_QPair_double__QColor___ * bg_Container_QVector_QPair_double__QColor_____CONSTRUCT_() {
-  return new (UseGC) CrystalGCWrapper<Container_QVector_QPair_double__QColor___>();
-}
-
-extern "C" Container_QPair_double__QColor_ * bg_Container_QVector_QPair_double__QColor____at_int(Container_QVector_QPair_double__QColor___ * _self_, int index) {
-  return new (UseGC, bindgen_gc_finalizer<Container_QPair_double__QColor_>()) Container_QPair_double__QColor_ (_self_->at(index));
-}
-
-extern "C" void bg_Container_QVector_QPair_double__QColor____push_back_QPair_double__QColor_(Container_QVector_QPair_double__QColor___ * _self_, Container_QPair_double__QColor_ * value) {
-  _self_->push_back(*(value));
-}
-
-extern "C" int bg_Container_QVector_QPair_double__QColor____size_(Container_QVector_QPair_double__QColor___ * _self_) {
-  return _self_->size();
-}
-
 extern "C" Container_QMap_QString__QVariant_ * bg_Container_QMap_QString__QVariant___CONSTRUCT_() {
   return new (UseGC) CrystalGCWrapper<Container_QMap_QString__QVariant_>();
 }
@@ -153797,5 +153717,85 @@ extern "C" int bg_Container_QHash_int__QByteArray__Entries_key_int(Container_QHa
 
 extern "C" CrystalString bg_Container_QHash_int__QByteArray__Entries_value_int(Container_QHash_int__QByteArray__Entries * _self_, int index) {
   return qbytearray_to_crystal(_self_->value(index));
+}
+
+extern "C" Container_QList_QPair_QString__QString___ * bg_Container_QList_QPair_QString__QString_____CONSTRUCT_() {
+  return new (UseGC) CrystalGCWrapper<Container_QList_QPair_QString__QString___>();
+}
+
+extern "C" Container_QPair_QString__QString_ * bg_Container_QList_QPair_QString__QString____at_int(Container_QList_QPair_QString__QString___ * _self_, int index) {
+  return new (UseGC, bindgen_gc_finalizer<Container_QPair_QString__QString_>()) Container_QPair_QString__QString_ (_self_->at(index));
+}
+
+extern "C" void bg_Container_QList_QPair_QString__QString____push_back_QPair_QString__QString_(Container_QList_QPair_QString__QString___ * _self_, Container_QPair_QString__QString_ * value) {
+  _self_->push_back(*(value));
+}
+
+extern "C" int bg_Container_QList_QPair_QString__QString____size_(Container_QList_QPair_QString__QString___ * _self_) {
+  return _self_->size();
+}
+
+extern "C" Container_QList_QPair_qreal__QPointF___ * bg_Container_QList_QPair_qreal__QPointF_____CONSTRUCT_() {
+  return new (UseGC) CrystalGCWrapper<Container_QList_QPair_qreal__QPointF___>();
+}
+
+extern "C" Container_QPair_qreal__QPointF_ * bg_Container_QList_QPair_qreal__QPointF____at_int(Container_QList_QPair_qreal__QPointF___ * _self_, int index) {
+  return new (UseGC, bindgen_gc_finalizer<Container_QPair_qreal__QPointF_>()) Container_QPair_qreal__QPointF_ (_self_->at(index));
+}
+
+extern "C" void bg_Container_QList_QPair_qreal__QPointF____push_back_QPair_qreal__QPointF_(Container_QList_QPair_qreal__QPointF___ * _self_, Container_QPair_qreal__QPointF_ * value) {
+  _self_->push_back(*(value));
+}
+
+extern "C" int bg_Container_QList_QPair_qreal__QPointF____size_(Container_QList_QPair_qreal__QPointF___ * _self_) {
+  return _self_->size();
+}
+
+extern "C" Container_QList_QPair_qreal__qreal___ * bg_Container_QList_QPair_qreal__qreal_____CONSTRUCT_() {
+  return new (UseGC) CrystalGCWrapper<Container_QList_QPair_qreal__qreal___>();
+}
+
+extern "C" Container_QPair_qreal__qreal_ * bg_Container_QList_QPair_qreal__qreal____at_int(Container_QList_QPair_qreal__qreal___ * _self_, int index) {
+  return new (UseGC, bindgen_gc_finalizer<Container_QPair_qreal__qreal_>()) Container_QPair_qreal__qreal_ (_self_->at(index));
+}
+
+extern "C" void bg_Container_QList_QPair_qreal__qreal____push_back_QPair_qreal__qreal_(Container_QList_QPair_qreal__qreal___ * _self_, Container_QPair_qreal__qreal_ * value) {
+  _self_->push_back(*(value));
+}
+
+extern "C" int bg_Container_QList_QPair_qreal__qreal____size_(Container_QList_QPair_qreal__qreal___ * _self_) {
+  return _self_->size();
+}
+
+extern "C" Container_QVector_QPair_double__QVariant___ * bg_Container_QVector_QPair_double__QVariant_____CONSTRUCT_() {
+  return new (UseGC) CrystalGCWrapper<Container_QVector_QPair_double__QVariant___>();
+}
+
+extern "C" Container_QPair_double__QVariant_ * bg_Container_QVector_QPair_double__QVariant____at_int(Container_QVector_QPair_double__QVariant___ * _self_, int index) {
+  return new (UseGC, bindgen_gc_finalizer<Container_QPair_double__QVariant_>()) Container_QPair_double__QVariant_ (_self_->at(index));
+}
+
+extern "C" void bg_Container_QVector_QPair_double__QVariant____push_back_QPair_double__QVariant_(Container_QVector_QPair_double__QVariant___ * _self_, Container_QPair_double__QVariant_ * value) {
+  _self_->push_back(*(value));
+}
+
+extern "C" int bg_Container_QVector_QPair_double__QVariant____size_(Container_QVector_QPair_double__QVariant___ * _self_) {
+  return _self_->size();
+}
+
+extern "C" Container_QVector_QPair_double__QColor___ * bg_Container_QVector_QPair_double__QColor_____CONSTRUCT_() {
+  return new (UseGC) CrystalGCWrapper<Container_QVector_QPair_double__QColor___>();
+}
+
+extern "C" Container_QPair_double__QColor_ * bg_Container_QVector_QPair_double__QColor____at_int(Container_QVector_QPair_double__QColor___ * _self_, int index) {
+  return new (UseGC, bindgen_gc_finalizer<Container_QPair_double__QColor_>()) Container_QPair_double__QColor_ (_self_->at(index));
+}
+
+extern "C" void bg_Container_QVector_QPair_double__QColor____push_back_QPair_double__QColor_(Container_QVector_QPair_double__QColor___ * _self_, Container_QPair_double__QColor_ * value) {
+  _self_->push_back(*(value));
+}
+
+extern "C" int bg_Container_QVector_QPair_double__QColor____size_(Container_QVector_QPair_double__QColor___ * _self_) {
+  return _self_->size();
 }
 
