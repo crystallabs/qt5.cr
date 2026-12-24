@@ -45,6 +45,21 @@ private def iterate(tree)
   all
 end
 
+# A widget which is a collection too, of its labels.
+private class LabelRow < Qt::Widget
+  include Indexable(Qt::Label)
+
+  getter labels = [Qt::Label.new("first"), Qt::Label.new("second")]
+
+  def size : Int32
+    labels.size
+  end
+
+  def unsafe_fetch(index : Int) : Qt::Label
+    labels.unsafe_fetch(index)
+  end
+end
+
 # Builds a window with a label in its layout, and returns both.  The layout
 # keeps the label alive, and Qt made the window its parent: deleting the window
 # deletes the label, which releases it.
@@ -65,6 +80,14 @@ private def churn
 end
 
 describe "objects used by Qt" do
+  it "keeps a widget which is a collection alive, not its elements" do
+    row = LabelRow.new
+    layout = Qt::VBoxLayout.new
+    layout.add_widget(row)
+    Qt::BindgenHelper.kept_alive?(row).should be_true
+    row.labels.any? { |label| Qt::BindgenHelper.kept_alive?(label) }.should be_false
+  end
+
   it "aren't collected while Qt owns them" do
     layout = Qt::VBoxLayout.new
     list = Qt::ListWidget.new

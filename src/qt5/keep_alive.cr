@@ -3,8 +3,11 @@ module Qt
     # Keeps *object* alive, see bindgen's `keep_alive`.  Given a list, like the
     # items of `StandardItem#append_row`, keeps each of its objects instead: Qt
     # takes the objects, not the list, and releases each as it deletes it.
+    #
+    # An object of a Crystal subclass which is a collection too, like a widget
+    # including `Indexable`, is still what Qt takes.
     def self.keep_alive(object : Reference)
-      if object.is_a?(Indexable) || object.is_a?(Set)
+      if object.is_a?(SequentialContainer) || (object.is_a?(Indexable) && !object.is_a?(Wrapper))
         keep_each_alive(object)
       else
         previous_def
