@@ -188,8 +188,14 @@ module Qt
     # Constructs a Variant holding the integer value of the enum *value*, which
     # Qt converts to its enums: `set_property("orientation",
     # Qt.variant(Qt::Orientation::Vertical))`.  `#to(SomeEnum)` unpacks it.
+    #
+    # A small integer is widened, as Qt has none it converts to an enum.
     def initialize(value : Enum)
-      @data = self.class.pack(value.value)
+      @data = case integer = value.value
+              when Int8, Int16   then self.class.pack(integer.to_i32)
+              when UInt8, UInt16 then self.class.pack(integer.to_u32)
+              else                    self.class.pack(integer)
+              end
     end
 
     # The `Binding::CrystalVariant` passed to Qt.  A value of a type Qt knows

@@ -9,6 +9,11 @@ class VariantSpecObject
   end
 end
 
+enum VariantSpecSmallEnum : UInt8
+  First  = 100
+  Second = 200
+end
+
 private def round_trip(value)
   model = Qt::StandardItemModel.new(1, 1)
   index = model.index(0, 0)
@@ -55,6 +60,14 @@ describe "Qt::Variant through Qt" do
 
   it "passes non-BMP characters as a string" do
     round_trip('😀').to(String).should eq("😀")
+  end
+
+  it "passes an enum of a small integer as one Qt knows" do
+    model = Qt::StandardItemModel.new(1, 1)
+    index = model.index(0, 0)
+    model.set_data(index, Qt.variant(VariantSpecSmallEnum::Second))
+    model.item(0, 0).not_nil!.text.should eq("200") # Qt can display it
+    model.data(index).to(VariantSpecSmallEnum).should eq(VariantSpecSmallEnum::Second)
   end
 
   it "round trips a Crystal object" do
