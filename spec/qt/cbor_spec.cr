@@ -142,4 +142,11 @@ describe Qt::CborValue do
     Qt::CborStreamReader.new(chunked).read_all_byte_array.should eq(Bytes[1, 2])
     Qt::CborStreamReader.new(chunked[0, 5]).read_all_byte_array.should be_empty
   end
+
+  it "reads nothing where there's no string" do
+    reader = Qt::CborStreamReader.new(Bytes[7])
+    reader.read_all_string.should eq("")
+    reader.read_all_byte_array.should be_empty
+    reader.to_integer.should eq(7)
+  end
 end
