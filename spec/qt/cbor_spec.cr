@@ -130,4 +130,16 @@ describe Qt::CborValue do
     Qt::CborValue.from_cbor(Qt::CborStreamReader.new(bytes))["s"].to_string.should eq("text")
     Qt::CborStreamReader.new(Qt::CborValue.new("bytes".to_slice).to_cbor).read_all_byte_array.should eq("bytes".to_slice)
   end
+
+  it "reads the chunks of a string, and nothing of one cut off" do
+    chunked = Bytes[0x7f, 0x61, 0x61, 0x61, 0x62, 0xff] # "a" and "b"
+    Qt::CborStreamReader.new(chunked).read_all_string.should eq("ab")
+    reader = Qt::CborStreamReader.new(chunked[0, 5])
+    reader.read_all_string.should eq("")
+    reader.last_error.c.should eq(Qt::CborError::Code::EndOfFile)
+
+    chunked = Bytes[0x5f, 0x41, 1, 0x41, 2, 0xff]
+    Qt::CborStreamReader.new(chunked).read_all_byte_array.should eq(Bytes[1, 2])
+    Qt::CborStreamReader.new(chunked[0, 5]).read_all_byte_array.should be_empty
+  end
 end
