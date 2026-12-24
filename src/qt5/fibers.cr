@@ -204,6 +204,8 @@ end
       {% else %}
         ::Fiber::ExecutionContext.reschedule
       {% end %}
+      # Left behind when there was nothing to run, so *fiber* went on at once.
+      @qt_fibers_resuming = nil
     end
 
     # Called by the scheduler before it resumes *fiber*: when the innermost
@@ -245,9 +247,10 @@ end
     {% elsif Crystal::EventLoop::Polling.methods.any? { |method| method.name == "run" && method.args.size == 2 } %}
       # Crystal 1.21: the scheduler hands a list to fill.
       def run(queue : ::Fiber::List*, blocking : Bool) : Nil
-        if blocking && (idle = @qt_fibers_idle.last?)
-          # Hand back the idle fiber instead of blocking, once the ready events
-          # are processed and nothing came out of them.
+        if idle = @qt_fibers_idle.last?
+          # Hand back the idle fiber, once the ready events are processed and
+          # nothing came out of them.  Also when not blocking: the scheduler asks
+          # when its queues are empty, and would only spin before it blocks.
           system_run(false) { |fiber| queue.value.push(fiber) }
           if queue.value.empty?
             @qt_fibers_idle.pop
@@ -261,9 +264,10 @@ end
     {% else %}
       # Crystal 1.22 and later: the scheduler takes the fibers from a block.
       def run(blocking : Bool, & : ::Fiber ->) : Nil
-        if blocking && (idle = @qt_fibers_idle.last?)
-          # Hand back the idle fiber instead of blocking, once the ready events
-          # are processed and nothing came out of them.
+        if idle = @qt_fibers_idle.last?
+          # Hand back the idle fiber, once the ready events are processed and
+          # nothing came out of them.  Also when not blocking: the scheduler asks
+          # when its queues are empty, and would only spin before it blocks.
           ready = false
           system_run(false) do |fiber|
             ready = true
