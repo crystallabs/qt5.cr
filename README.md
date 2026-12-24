@@ -72,7 +72,7 @@ generate a binding):
 * **Debian/Ubuntu/Devuan** `apt-get install qtbase5-dev libgc-dev cmake llvm-dev clang libclang-dev libpcre2-dev libz-dev libstdc++-dev`
 * **macOS** `brew install qt@5 bdw-gc llvm cmake pkgconf`
 
-Bindgen needs LLVM and Clang 14 or newer, CMake 3.12 or newer and Crystal 1.8
+Bindgen needs LLVM and Clang 14 or newer, CMake 3.12 or newer and Crystal 1.15
 or newer.
 
 If linking Crystal programs fails with undefined references like
@@ -187,16 +187,18 @@ ticking.
 Objects created from Crystal are kept alive until Qt deletes them, like a
 parent deletes its children, or until the method handing them back without
 deleting them releases them, like `Qt::Layout#remove_widget` or `#take_at`,
-`Qt::ListWidget#take_item`, `Qt::Widget#remove_action` or
-`Qt::GraphicsScene#remove_item`:
+`Qt::ListWidget#take_item` or `Qt::GraphicsScene#remove_item`:
 
 ```crystal
 layout.remove_widget(label) # The GC may collect the label again
 item = list.take_item(0)    # And the item, once `item` is gone
 ```
 
-Where no method hands the object back, like `Qt::TabWidget#remove_tab(index)`,
-pass it to `Qt::BindgenHelper.release`.  An object Qt created itself, which
+A method removing an object from a helper which doesn't own it, like
+`Qt::ButtonGroup#remove_button` or `Qt::Widget#remove_action`, doesn't release
+it, as a layout or a menu may still use it.  For those, and where no method
+hands the object back, like `Qt::TabWidget#remove_tab(index)`, pass it to
+`Qt::BindgenHelper.release` once nothing uses it.  An object Qt created itself, which
 Crystal only wraps, is never kept: collecting its wrapper doesn't touch it.
 
 ```crystal
@@ -207,7 +209,8 @@ Qt::BindgenHelper.release(page)
 ```
 
 The methods are configured in `config/keep_alive.yml`, by `keep_alive:` and
-`release:`.  An object given a parent, by its constructor or `#parent=`, is
+`release:`.  Of a list, like the items of `Qt::StandardItem#append_row`, each
+object is kept (`src/qt5/keep_alive.cr`).  An object given a parent, by its constructor or `#parent=`, is
 kept alive too, as the parent owns it: `Qt::Label.new("Stays alive", window)`.
 Setting the parent to `nil` lets it go, unless a method above keeps it: a
 model given a parent, then set on a view, stays alive for the view.  Releasing
@@ -642,9 +645,9 @@ see the comments there:
 * `QVector2D`, `QVector3D`, `QVector4D`, `QQuaternion`, `QRgba64` and
   `QPainterPath::Element` are copied structures passed by value, like
   `QPoint`, with property methods for their public fields: `element.x`.
-* A `bool *ok = nullptr` argument is `ok : Bool*? = nil`:
-  `locale.to_int("42")`, or `transform.inverted(pointerof(invertible))` to
-  learn the outcome.
+* `QChar` maps to `Char`: half of a surrogate pair, like
+  `TextDocument#character_at` returns for an emoji, is `Char::REPLACEMENT`, and
+  passing a character outside of the BMP raises an `ArgumentError`.
 * The `QGenericMatrix` typedefs (`QMatrix2x2` ... `QMatrix4x3`) are
   `Qt::Matrix2x2` ... `Qt::Matrix4x3`, so `Matrix4x4#normal_matrix` and
   `Quaternion#to_rotation_matrix` return a `Matrix3x3`.  The free operators
