@@ -1,27 +1,15 @@
 module Qt
-  # Implements a few functions directly in Crystal. This should be a
-  # little bit faster than going through the call to C++.
+  # What Qt's points lack, for both of them.  Qt's own operators, which round to
+  # the nearest integer in a `Point`, are in the binding.
   module PointMethods(T)
-    {% for field in %i[x y].map(&.id) %}
-      # Returns the {{ field }} value
-      def {{ field }} : T
-        @unwrap.{{ field }}p
-      end
-
-      # Sets the {{ field }} value
-      def {{ field }}=(value : T)
-        @unwrap.{{ field }}p = value
-      end
-    {% end %}
-
-    # Multiplies all axis with *factor*
+    # Multiplies all axis with *factor*, like Qt does by a `Float64`.
     def *(factor : Number) : self
-      self.class.new(T.new(x * factor), T.new(y * factor))
+      self * factor.to_f64
     end
 
-    # Divides all axis by *factor*
-    def /(factor : Number) : self
-      self.class.new(T.new(x / factor), T.new(y / factor))
+    # Divides all axis by *divisor*, like Qt does by a `Float64`.
+    def /(divisor : Number) : self
+      self / divisor.to_f64
     end
 
     # Adds *value* to all axis
@@ -34,38 +22,7 @@ module Qt
       self.class.new(T.new(x - value), T.new(y - value))
     end
 
-    # Adds the values of *other* to the axis of this point.
-    def +(other : PointBase) : self
-      self.class.new(T.new(x + other.x), T.new(y + other.y))
-    end
-
-    # Substracts the values of *other* to the axis of this point.
-    def -(other : PointBase) : self
-      self.class.new(T.new(x - other.x), T.new(y - other.y))
-    end
-
-    # Negates both axis.
-    def - : self
-      self.class.new(-x, -y)
-    end
-
-    # Returns `true` if all axis are zero.
-    def null? : Bool
-      x == 0 && y == 0
-    end
-
-    # Returns the sum of the absolute values of all axis.  Also known as the
-    # manhattan length of an vector from the origin to the point.
-    def manhattan_length : T
-      x.abs + y.abs
-    end
-
-    # Turns this point into a `Point` by casting the inner components.
-    def to_point : Point
-      Point.new(x.to_i, y.to_i)
-    end
-
-    # Turns this point into a `PointF` by casting the inner components.
+    # Turns this point into a `PointF`.
     def to_pointf : PointF
       PointF.new(x.to_f, y.to_f)
     end
@@ -79,13 +36,30 @@ module Qt
     end
   end
 
+  {% for type, component in {Point: Int32, PointF: Float64} %}
+    struct {{ type }}
+      include PointMethods({{ component }})
+
+      # These replace the ones of the binding, sparing a call to C++.
+      {% for field in %i[x y].map(&.id) %}
+        # Returns the {{ field }} value
+        def {{ field }}() : {{ component }}
+          @unwrap.{{ field }}p
+        end
+
+        # Sets the {{ field }} value
+        def {{ field }}=({{ field }} : {{ component }}) : Void
+          @unwrap.{{ field }}p = {{ field }}
+        end
+      {% end %}
+    end
+  {% end %}
+
   # A 2D point with integer (`Int32`) accuracy.
   struct Point
-    include PointMethods(Int32)
-  end
-
-  # A 2D point with floating-point (`Float64`) accuracy.
-  struct PointF
-    include PointMethods(Float64)
+    # Returns itself, like `PointF#to_point` a `Point`.
+    def to_point : Point
+      self
+    end
   end
 end
