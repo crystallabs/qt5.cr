@@ -144,6 +144,35 @@ describe Qt::Fibers do
     thread.wait.should be_true
   end
 
+  {% unless flag?(:without_mt) %}
+    it "wakes up for a fiber of another thread" do
+      woken = 0
+      10.times do
+        # Nothing else wakes up Qt's loop, but the watchdog.
+        watchdog = single_shot(3000) { Qt::Application.quit }
+        channel = Channel(Nil).new(1)
+        spawn do
+          channel.receive
+          woken += 1 if watchdog.active?
+          Qt::Application.quit
+        end
+        isolated = Fiber::ExecutionContext::Isolated.new("spec") do
+          sleep 20.milliseconds # Until Qt's loop waits
+          channel.send(nil)
+        end
+        Qt::Application.exec
+        watchdog.stop
+        isolated.wait
+      end
+      woken.should eq(10)
+    end
+  {% end %}
+
+  it "pumps without anything to run" do
+    1000.times { Qt::Fibers.pump }
+    Qt::Fibers.pending?.should be_false
+  end
+
   it "pumps on request" do
     ran = false
     spawn { ran = true }
