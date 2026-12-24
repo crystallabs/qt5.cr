@@ -30,11 +30,11 @@
 #
 # Fibers that never wait, a `Fiber.yield` loop or two fibers passing a channel
 # back and forth, would keep the idle fiber from returning and freeze Qt.  So
-# after `slice` of fiber time, the scheduler resumes the idle fiber instead of
-# the next runnable one, which is queued again, and interrupts Crystal's loop
-# so that the notifier soon brings the fibers back: Qt's loop gets a turn
-# every `slice` however busy the fibers are, like Crystal's event loop gets one
-# whenever no fiber is runnable.
+# after `slice` of fiber time, the scheduler resumes the idle fiber as soon as a
+# fiber gives up its turn, instead of the next runnable one, and interrupts
+# Crystal's loop so that the notifier soon brings the fibers back: Qt's loop
+# gets a turn every `slice` however busy the fibers are, like Crystal's event
+# loop gets one whenever no fiber is runnable.
 #
 # Everything runs in the main thread, the default execution context's
 # parallelism stays 1 (see main_thread.cr), and a Qt thread never calls into
@@ -62,8 +62,8 @@ module Qt
       {% if flag?(:preview_mt) && !flag?(:execution_context) %}
         {% raise "qt5.cr runs fibers from Qt's event loop with the execution context runtime (the default) or with -Dwithout_mt, not with -Dpreview_mt: compile with -Dqt5_without_fibers to run Qt without fibers, see src/qt5/fibers.cr" %}
       {% end %}
-      {% unless Crystal::EventLoop::Polling.has_method?("run") && (flag?(:without_mt) ? (Crystal::Scheduler.class.has_method?("reschedule") && Crystal::Scheduler.has_method?("resume")) : (::Fiber::ExecutionContext.class.has_method?("reschedule") && ::Fiber::ExecutionContext::Parallel.has_method?("external_enqueue") && (::Fiber::ExecutionContext::Parallel::Scheduler.has_method?("try_resume") || ::Fiber::ExecutionContext::Parallel::Scheduler.has_method?("resume")))) %}
-        {% raise "qt5.cr runs fibers from Qt's event loop by overriding Crystal::EventLoop::Polling#run and the scheduler's resume, which this Crystal doesn't have: compile with -Dqt5_without_fibers to run Qt without fibers, see src/qt5/fibers.cr" %}
+      {% unless Crystal::EventLoop::Polling.has_method?("run") && (flag?(:without_mt) ? (Crystal::Scheduler.has_method?("reschedule") && Crystal::Scheduler.has_method?("resume")) : (::Fiber::ExecutionContext::Parallel.has_method?("external_enqueue") && ::Fiber::ExecutionContext::Parallel::Scheduler.has_method?("reschedule") && ::Fiber::ExecutionContext::Parallel::Scheduler.has_method?("resume"))) %}
+        {% raise "qt5.cr runs fibers from Qt's event loop by overriding Crystal::EventLoop::Polling#run and the scheduler's reschedule, which this Crystal doesn't have: compile with -Dqt5_without_fibers to run Qt without fibers, see src/qt5/fibers.cr" %}
       {% end %}
 
       @@notifier : Notifier?
@@ -173,8 +173,8 @@ end
   abstract class Crystal::EventLoop
     # :nodoc:
     #
-    # The idle fiber to resume instead of the next runnable one when it is
-    # Qt's turn, see `Qt::Fibers`.  None here: only the polling loops idle.
+    # The idle fiber to resume instead of a runnable one when it is Qt's turn,
+    # see `Qt::Fibers`.  None here: only the polling loops idle.
     def qt_fibers_turn? : ::Fiber?
     end
 
@@ -191,10 +191,6 @@ end
     # resumed when the scheduler would otherwise block here, or when it is Qt's
     # turn.
     @qt_fibers_idle = [] of {::Fiber, ::Time::Instant, Int32}
-
-    # The idle fiber the `run` below has just handed to the scheduler, which
-    # is about to resume it: not a fiber to hold back for Qt's turn.
-    @qt_fibers_resuming : ::Fiber?
 
     # Whether Qt's event loop watches the descriptor of this one.
     property? qt_fibers_watched = false
@@ -215,8 +211,6 @@ end
       {% else %}
         ::Fiber::ExecutionContext.reschedule
       {% end %}
-      # Left behind when there was nothing to run, so *fiber* went on at once.
-      @qt_fibers_resuming = nil
     end
 
     # The innermost idle fiber, unless a Qt loop started since still runs: that
@@ -226,17 +220,14 @@ end
       idle if idle[2] == Qt::Fibers.loop_level
     end
 
-    # Called by the scheduler before it resumes *fiber*: when the innermost
-    # idle fiber has idled for `Qt::Fibers.slice`, returns it, popped, so the
-    # scheduler resumes it instead and *fiber* waits; Crystal's loop is
-    # interrupted so that Qt's loop returns to the fibers soon.
-    def qt_fibers_turn?(fiber : ::Fiber) : ::Fiber?
-      if fiber == @qt_fibers_resuming
-        @qt_fibers_resuming = nil
-        return
-      end
+    # Called by the scheduler when the current fiber gives up its turn: when the
+    # innermost idle fiber has idled for `Qt::Fibers.slice`, returns it, popped,
+    # to be resumed at once; Crystal's loop is interrupted so that Qt's loop
+    # returns to the fibers soon.
+    def qt_fibers_turn? : ::Fiber?
       return unless idle = @qt_fibers_idle.last?
       return if ::Time.instant - idle[1] < Qt::Fibers.slice
+      return if idle[0] == ::Fiber.current # Starts idling: the others' turn
       return unless qt_fibers_idle?
       @qt_fibers_idle.pop
       interrupt
@@ -255,7 +246,6 @@ end
           end
           unless ready
             @qt_fibers_idle.pop
-            @qt_fibers_resuming = idle[0]
             idle[0].enqueue
           end
         else
@@ -273,7 +263,6 @@ end
           system_run(false) { |fiber| queue.value.push(fiber) }
           if queue.value.empty?
             @qt_fibers_idle.pop
-            @qt_fibers_resuming = idle[0]
             queue.value.push(idle[0])
           end
         else
@@ -294,7 +283,6 @@ end
           end
           unless ready
             @qt_fibers_idle.pop
-            @qt_fibers_resuming = idle[0]
             yield idle[0]
           end
         else
@@ -304,39 +292,18 @@ end
     {% end %}
   end
 
-  {% if flag?(:without_mt) %}
-    class Crystal::Scheduler
-      protected def resume(fiber : ::Fiber) : Nil
-        if idle = @event_loop.qt_fibers_turn?(fiber)
-          enqueue(fiber)
-          fiber = idle
-        end
-        previous_def(fiber)
+  # Every fiber giving up its turn gets here: one waiting, yielding or done.
+  # Not `resume`, which a single runnable fiber that yields never reaches, as it
+  # just goes on.
+  class {{ (flag?(:without_mt) ? "Crystal::Scheduler" : "Fiber::ExecutionContext::Parallel::Scheduler").id }}
+    protected def reschedule : Nil
+      if idle = @event_loop.qt_fibers_turn?
+        resume(idle)
+      else
+        previous_def
       end
     end
-  {% elsif ::Fiber::ExecutionContext::Parallel::Scheduler.has_method?("try_resume") %}
-    # Crystal 1.22 and later: the run loop and `reschedule` resume through
-    # `try_resume`, not `resume`.
-    class Fiber::ExecutionContext::Parallel::Scheduler
-      private def try_resume(fiber) : Bool # Unrestricted, like the definition this follows
-        if fiber != @main_fiber && (idle = @event_loop.qt_fibers_turn?(fiber))
-          @runnables.push(fiber)
-          fiber = idle
-        end
-        previous_def(fiber)
-      end
-    end
-  {% else %}
-    class Fiber::ExecutionContext::Parallel::Scheduler
-      protected def resume(fiber : ::Fiber) : Nil
-        if fiber != @main_fiber && (idle = @event_loop.qt_fibers_turn?(fiber))
-          @runnables.push(fiber)
-          fiber = idle
-        end
-        previous_def(fiber)
-      end
-    end
-  {% end %}
+  end
 
   {% unless flag?(:without_mt) %}
     class Fiber::ExecutionContext::Parallel

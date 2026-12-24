@@ -268,6 +268,46 @@ describe "Qt::Fibers.slice" do
     ticks.should be >= 3
   end
 
+  it "gives Qt's loop a turn while a single fiber only yields" do
+    yields = 0
+    ticks = ticks_while_busy(200.milliseconds) do |deadline|
+      while Time.instant < deadline
+        yields += 1
+        Fiber.yield
+      end
+    end
+    ticks.should be >= 3
+    yields.should be >= 100 # The fiber gets its turns, too
+  end
+
+  it "may be zero, for a turn after each fiber" do
+    Qt::Fibers.slice = 0.seconds
+    yields = 0
+    ticks = ticks_while_busy(50.milliseconds) do |deadline|
+      while Time.instant < deadline
+        yields += 1
+        Fiber.yield
+      end
+    end
+    ticks.should be >= 1
+    yields.should be >= 10
+  ensure
+    Qt::Fibers.slice = 4.milliseconds
+  end
+
+  it "runs each fiber once when it's over before the first of them ran" do
+    Qt::Fibers.slice = 2.microseconds # Like a thread preempted meanwhile
+    ran = 0
+    1000.times do
+      spawn { ran += 1 }
+      Qt::Fibers.pump
+    end
+    10.times { Qt::Fibers.pump }
+    ran.should eq(1000)
+  ensure
+    Qt::Fibers.slice = 4.milliseconds
+  end
+
   it "gives Qt's loop a turn while fibers pass a channel back and forth" do
     rounds = 0
     ticks = ticks_while_busy(200.milliseconds) do |deadline|
