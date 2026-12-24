@@ -56099,7 +56099,6 @@ module Qt
     
     def remove_source_model(source_model : AbstractItemModel) : Void
       Binding.bg_QConcatenateTablesProxyModel_removeSourceModel_QAbstractItemModel_X(self, (source_model.try(&.to_unsafe) || Pointer(Binding::QAbstractItemModel).null))
-    BindgenHelper.release(source_model)
     end
     
     def map_from_source(source_index : ModelIndex) : ModelIndex
@@ -67033,7 +67032,6 @@ module Qt
     
     def remove(object : Object) : Void
       Binding.bg_QObjectCleanupHandler_remove_QObject_X(self, (object.try(&.to_unsafe) || Pointer(Binding::QObject).null))
-    BindgenHelper.release(object)
     end
     
     def empty?() : Bool
@@ -73731,7 +73729,6 @@ module Qt
     
     def remove_mappings(sender : Object) : Void
       Binding.bg_QSignalMapper_removeMappings_QObject_X(self, (sender.try(&.to_unsafe) || Pointer(Binding::QObject).null))
-    BindgenHelper.release(sender)
     end
     
     def mapping(id : Int32) : Object?
@@ -94419,7 +94416,6 @@ module Qt
     
     def unregister_handler(object_type : Int32, component : Object? = nil) : Void
       Binding.bg_QAbstractTextDocumentLayout_unregisterHandler_int_QObject_X(self, object_type, (component.try(&.to_unsafe) || Pointer(Binding::QObject).null))
-    BindgenHelper.release(component)
     end
     
     def handler_for_object(object_type : Int32) : Binding::QTextObjectInterface*
@@ -140678,7 +140674,6 @@ module Qt
     
     def remove_button(unnamed_arg_0 : AbstractButton) : Void
       Binding.bg_QButtonGroup_removeButton_QAbstractButton_X(self, (unnamed_arg_0.try(&.to_unsafe) || Pointer(Binding::QAbstractButton).null))
-    BindgenHelper.release(unnamed_arg_0)
     end
     
     def buttons() : Enumerable(AbstractButton)
@@ -257223,7 +257218,6 @@ module Qt
     
     def remove_stack(stack : UndoStack) : Void
       Binding.bg_QUndoGroup_removeStack_QUndoStack_X(self, (stack.try(&.to_unsafe) || Pointer(Binding::QUndoStack).null))
-    BindgenHelper.release(stack)
     end
     
     def stacks() : Enumerable(UndoStack)

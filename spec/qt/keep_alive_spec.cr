@@ -207,3 +207,41 @@ describe "objects handed back by Qt" do
     Qt::BindgenHelper.kept_alive?(item).should be_false
   end
 end
+
+describe "objects a method removes from a helper which doesn't own them" do
+  it "stay kept alive for what else uses them" do
+    window = Qt::Widget.new
+    layout = Qt::VBoxLayout.new(window)
+    button = Qt::PushButton.new("button")
+    layout.add_widget(button)
+
+    group = Qt::ButtonGroup.new
+    group.add_button(button)
+    group.remove_button(button)
+    Qt::BindgenHelper.kept_alive?(button).should be_true
+
+    mapper = Qt::SignalMapper.new
+    mapper.set_mapping(button, 1)
+    mapper.remove_mappings(button)
+    Qt::BindgenHelper.kept_alive?(button).should be_true
+
+    handler = Qt::ObjectCleanupHandler.new
+    handler.add(button)
+    handler.remove(button)
+    Qt::BindgenHelper.kept_alive?(button).should be_true
+
+    stack = Qt::UndoStack.new(window)
+    undo_group = Qt::UndoGroup.new
+    undo_group.add_stack(stack)
+    undo_group.remove_stack(stack)
+    Qt::BindgenHelper.kept_alive?(stack).should be_true
+
+    view = Qt::TableView.new
+    model = Qt::StandardItemModel.new(1, 1)
+    view.model = model
+    proxy = Qt::ConcatenateTablesProxyModel.new
+    proxy.add_source_model(model)
+    proxy.remove_source_model(model)
+    Qt::BindgenHelper.kept_alive?(model).should be_true
+  end
+end

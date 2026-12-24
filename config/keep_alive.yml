@@ -131,8 +131,7 @@ QToolButton:
 QButtonGroup:
   keep_alive:
     "^addButton$": true
-  release:
-    "^removeButton$": true
+  # No release of removeButton: the button stays in its layout
 QSystemTrayIcon:
   keep_alive:
     "^setContextMenu$": true
@@ -315,8 +314,7 @@ QAbstractTextDocumentLayout:
   keep_alive:
     "^setPaintDevice$": true
     "^registerHandler$": [1]
-  release:
-    "^unregisterHandler$": [1]
+  # No release of unregisterHandler: a handler is often registered for several object types
 QSyntaxHighlighter:
   keep_alive:
     "^setDocument$": true
@@ -331,8 +329,7 @@ QUndoStack:
 QUndoGroup:
   keep_alive:
     "^addStack$": true
-  release:
-    "^removeStack$": true
+  # No release of removeStack: the stack stays its parent's, and the group doesn't own it
 QUndoView:
   keep_alive:
     "^set(Stack|Group)$": true
@@ -411,8 +408,7 @@ QTextDocumentWriter:
 QSignalMapper:
   keep_alive:
     "^setMapping$": true
-  release:
-    "^removeMappings$": true
+  # No release of removeMappings: the sender, like a button, stays in its layout
 QGestureRecognizer:
   keep_alive:
     "^registerRecognizer$": true
@@ -444,8 +440,7 @@ QTextStream:
 QObjectCleanupHandler:
   keep_alive:
     "^add$": true
-  release:
-    "^remove$": true
+  # No release of remove: the object stays where it is, like a widget in its layout
 QCborStreamReader:
   depends_on:
     "^$": true # Reads or writes the device as long as it lives
@@ -457,8 +452,7 @@ QCborStreamWriter:
 QConcatenateTablesProxyModel:
   keep_alive:
     "^addSourceModel$": true
-  release:
-    "^removeSourceModel$": true
+  # No release of removeSourceModel: the model may be set on a view too
 QFileSystemModel:
   keep_alive:
     "^setIconProvider$": true
