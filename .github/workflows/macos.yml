@@ -1,0 +1,106 @@
+name: macOS
+
+# Started by .github/macos.sh for each CI run, see there.
+run-name: macOS ${{ inputs.id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Names the run
+        default: started by hand
+      sha:
+        description: Commit to test, instead of the branch's newest
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  bindings:
+    name: macOS Homebrew Qt 5.15
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      LLVM_DIR: /opt/homebrew/opt/llvm/lib/cmake/llvm
+      QT_SELECT: 5
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+
+      - uses: crystal-lang/install-crystal@v1
+
+      # Homebrew's qt@5 is keg-only: its qmake goes on the PATH, where
+      # `find_paths` looks for it, and pkg-config is pointed at it for the
+      # `pkg-config --libs Qt5Widgets` of qt.yml.  Its include directory links
+      # the framework headers.  See the README's macOS section.  Homebrew's
+      # LLVM static libraries hold bitcode newer than the runner's Xcode linker
+      # reads, so bindgen's parser links LLVM dynamically.
+      - name: Install dependencies
+        run: |
+          brew install qt@5 bdw-gc llvm cmake pkgconf
+          echo "/opt/homebrew/opt/qt@5/bin" >> "$GITHUB_PATH"
+          {
+            echo "SDKROOT=$(xcrun --show-sdk-path)"
+            echo "CPPFLAGS=-I/opt/homebrew/include"
+            echo "LIBRARY_PATH=/opt/homebrew/lib"
+            echo "PKG_CONFIG_PATH=/opt/homebrew/opt/qt@5/lib/pkgconfig"
+            echo "BINDGEN_DYNAMIC=1"
+          } >> "$GITHUB_ENV"
+
+      - name: Install shards
+        run: shards install
+
+      - name: Build clang tool
+        working-directory: lib/bindgen/clang
+        run: cmake -DLLVM_DIR="$LLVM_DIR" . && make
+
+      - name: Detect binding platform
+        run: |
+          detected="$(crystal run support/decide_binding_slow.cr -- 5.0.0)"
+          echo "BINDING_PLATFORM=${detected#* }" >> "$GITHUB_ENV"
+
+      # Deprecated Qt API is hidden by QT_DISABLE_DEPRECATED_BEFORE, or dropped
+      # by bindgen's ignore_deprecated.  A warning means one of them failed.
+      - name: Generate bindings
+        run: |
+          set -o pipefail
+          lib/bindgen/tool.sh qt.yml --stats 2>&1 | tee generate.log
+          if grep "is deprecated" generate.log; then
+            echo "::error::The bindings use deprecated Qt API, see above."
+            exit 1
+          fi
+
+      # The bindings for the CI platforms are committed, so users don't need
+      # bindgen's dependencies.  When this warns, download the artifact and
+      # commit its files.
+      - name: Check the committed binding
+        run: |
+          if [ -n "$(git status --porcelain -- src/qt5/binding ext)" ]; then
+            echo "::warning::The committed binding for $BINDING_PLATFORM is missing or out of date, see the binding-$BINDING_PLATFORM artifact."
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binding-${{ env.BINDING_PLATFORM }}
+          path: |
+            src/qt5/binding/binding_${{ env.BINDING_PLATFORM }}.cr
+            ext/qt_binding_${{ env.BINDING_PLATFORM }}.cpp
+
+      # A spec that hangs fails here instead of running into the job's limit.
+      - name: Run specs
+        timeout-minutes: 15
+        run: crystal spec
+
+      - name: Run the fiber spec without execution contexts
+        timeout-minutes: 15
+        run: crystal spec -Dwithout_mt spec/qt/fibers_spec.cr
+
+      - name: Build samples
+        run: |
+          mkdir -p bin
+          for sample in samples/*.cr; do
+            crystal build "$sample" -o "bin/$(basename "$sample" .cr)"
+          done
