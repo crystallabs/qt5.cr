@@ -1,4 +1,5 @@
 *.o
 *.a
+.build.lock
 # The override binding, see support/decide_binding_fast.cr
 qt_binding_.cpp

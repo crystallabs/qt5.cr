@@ -41,7 +41,7 @@ vars = Bindgen::Variables.builtin
 use_binding = "#{vars["os"]}-#{vars["libc"]}-#{vars["architecture"]}-qt#{detected_version}"
 
 if RUN_MAKE
-  Process.run(
+  made = Process.run(
     "make",
     [] of String,
     env: {"BINDING_PLATFORM" => use_binding},
@@ -49,6 +49,7 @@ if RUN_MAKE
     error: STDERR,
     chdir: "#{__DIR__}/../ext",
   )
+  abort "make failed, see above." unless made.success?
 end
 
 puts "#{detected_version} #{use_binding}"

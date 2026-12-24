@@ -161,34 +161,49 @@ if chosen_binding.nil?
   end
 end
 
+# Whether *library* exists and is newer than all of its *sources*.
+def up_to_date?(library : String, sources : Array(String)) : Bool
+  return false unless built_at = File.info?(library).try(&.modification_time)
+  sources.none? { |source| File.info?(source).try { |info| info.modification_time > built_at } }
+end
+
 # Build static library on first use, and again when its sources changed, like
 # after an update of the shard.
 library = "#{EXT_DIR}/binding_#{chosen_binding}.a"
-sources = Dir.glob("#{EXT_DIR}/*.hpp") << "#{EXT_DIR}/qt_binding_#{chosen_binding}.cpp"
-built_at = File.info?(library).try(&.modification_time)
+sources = Dir.glob("#{EXT_DIR}/*.hpp") << "#{EXT_DIR}/Makefile" << "#{EXT_DIR}/qt_binding_#{chosen_binding}.cpp"
 
-unless built_at && sources.none? { |source| File.info?(source).try { |info| info.modification_time > built_at } }
-  chosen_version = chosen_binding[/-qt([0-9.]+)$/, 1]
+unless up_to_date?(library, sources)
+  # Programs compiled at the same time would all build it, over each other: one
+  # does, the others wait for it.
+  File.open("#{EXT_DIR}/.build.lock", "w") do |lock|
+    lock.flock_exclusive do
+      unless up_to_date?(library, sources)
+        chosen_version = chosen_binding[/-qt([0-9.]+)$/, 1]
 
-  STDERR.puts "Couldn't find built version of #{chosen_binding} for Qt#{chosen_version}"
-  STDERR.puts "Building now!"
+        STDERR.puts "No up to date build of #{chosen_binding} for Qt#{chosen_version}"
+        STDERR.puts "Building now!"
 
-  built = make_with_qmake(chosen_binding)
-  abort "Building #{EXT_DIR}/binding_#{chosen_binding}.a failed, see above." if built == false
+        built = make_with_qmake(chosen_binding)
 
-  if built.nil?
-    # Calls out into the slow script to set up the build environment.
-    Process.run(
-      "crystal",
-      [
-        "run", "#{__DIR__}/decide_binding_slow.cr",
-        "--",
-        min_version, "make",
-      ],
-      env: {"QT_VERSION" => chosen_version},
-      output: STDERR,
-      error: STDERR,
-    )
+        if built.nil?
+          # Calls out into the slow script to set up the build environment.
+          built = Process.run(
+            "crystal",
+            [
+              "run", "#{__DIR__}/decide_binding_slow.cr",
+              "--",
+              min_version, "make",
+            ],
+            env: {"QT_VERSION" => chosen_version},
+            output: STDERR,
+            error: STDERR,
+            chdir: project_root,
+          ).success?
+        end
+
+        abort "Building #{library} failed, see above." unless built
+      end
+    end
   end
 end
 

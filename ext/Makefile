@@ -22,8 +22,8 @@ clean:
 $(LIBFILE): $(OBJFILES)
 	$(AR) rcs $@ $^
 
-# The wrappers include every header here.
-$(OBJFILES): $(wildcard *.hpp)
+# The wrappers include every header here, and the flags are in this file.
+$(OBJFILES): $(wildcard *.hpp) Makefile
 
 %.o: %.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
