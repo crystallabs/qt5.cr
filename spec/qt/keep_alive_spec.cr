@@ -80,6 +80,20 @@ private def churn
 end
 
 describe "objects used by Qt" do
+  it "takes an iterator for a list, and keeps its objects alive" do
+    scene = Qt::GraphicsScene.new
+    items = Array.new(2) { Qt::GraphicsRectItem.new.as(Qt::GraphicsItem) }
+    items.each { |item| scene.add_item(item) }
+    group = scene.create_item_group(items.each).not_nil!
+    group.child_items.size.should eq(2)
+    items.all? { |item| Qt::BindgenHelper.kept_alive?(item) }.should be_true
+
+    rotation = Qt::GraphicsRotation.new
+    items[0].transformations = [rotation.as(Qt::GraphicsTransform)].each
+    items[0].transformations.size.should eq(1)
+    Qt::BindgenHelper.kept_alive?(rotation).should be_true
+  end
+
   it "keeps a widget which is a collection alive, not its elements" do
     row = LabelRow.new
     layout = Qt::VBoxLayout.new

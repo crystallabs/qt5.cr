@@ -30,6 +30,24 @@ module Qt
     end
   end
 
+  # Keeping the objects of an iterator alive would use it up before the binding
+  # makes the list for Qt, so these make an `Array` of any `Enumerable` first.
+  {% for type in %w[GraphicsItem GraphicsObject] %}
+    class {{ type.id }}
+      # Sets the *transformations*, and keeps them alive.
+      def transformations=(transformations : Enumerable(GraphicsTransform)) : Void
+        previous_def(transformations.to_a)
+      end
+    end
+  {% end %}
+
+  class GraphicsScene
+    # Groups *items* in a new item of the scene, and keeps them alive.
+    def create_item_group(items : Enumerable(GraphicsItem)) : GraphicsItemGroup?
+      previous_def(items.to_a)
+    end
+  end
+
   # These take their list by value, which `config/keep_alive.yml` can't select.
   {% for type in %w[Widget GraphicsWidget] %}
     class {{ type.id }}
