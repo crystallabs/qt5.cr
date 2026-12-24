@@ -2,8 +2,27 @@ module Qt
   # Converters used to turn binding-types into crystal-types.
   module Converter
     module QString
+      # The header of a `String`: type id, size in bytes, and in characters, 0
+      # when not counted yet.
+      private alias Header = {Int32, Int32, Int32}
+
+      {% unless ::String.has_constant?("HEADER_SIZE") %}
+        {% raise "qt5.cr builds a String in the memory ext/converters.hpp allocates, whose layout this Crystal changed: see src/qt5/glue.cr" %}
+      {% end %}
+      raise "The header of a String isn't what ext/converters.hpp allocates" unless ::String::HEADER_SIZE == sizeof(Header)
+
+      # Turns the memory `qstring_to_crystal` allocated, with room for the
+      # header in front of the bytes, into the `String`.
       def self.unwrap(wrapped : Binding::CrystalString) : String
-        String.new(wrapped.ptr, wrapped.size)
+        return "" if wrapped.size == 0
+
+        header = (wrapped.ptr.as(UInt8*) - sizeof(Header)).as(Header*)
+        # The bytes of a String already, like of a `Variant#to_unsafe`, may be a
+        # literal in read-only memory.
+        unless header.value[0] == String.crystal_instance_type_id
+          header.value = {String.crystal_instance_type_id, wrapped.size, 0}
+        end
+        header.as(String)
       end
 
       def self.wrap(string : String) : Binding::CrystalString

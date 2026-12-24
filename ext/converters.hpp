@@ -13,16 +13,40 @@
 #include "bindgen_helper.hpp"
 #include "bindgen_qt_meta.hpp" // Meta-objects of Crystal subclasses, bindgen's asset
 
+// Size of the header of a Crystal `String`, in front of its bytes: the type id,
+// the size in bytes and in characters.  Mirrored in `Qt::Converter::QString`.
+static constexpr int CRYSTAL_STRING_HEADER_SIZE = 3 * sizeof(int32_t);
+
+// Allocates the memory of a Crystal `String` of *size* bytes, and returns where
+// its bytes go.  `Qt::Converter::QString.unwrap` fills in the header, so that the
+// `String` needs no copy.
+static char *allocate_crystal_string(int size) {
+  char *memory = static_cast<char *>(GC_MALLOC_ATOMIC(CRYSTAL_STRING_HEADER_SIZE + static_cast<size_t>(size) + 1));
+  memset(memory, 0, CRYSTAL_STRING_HEADER_SIZE);
+  memory[CRYSTAL_STRING_HEADER_SIZE + size] = '\0';
+  return memory + CRYSTAL_STRING_HEADER_SIZE;
+}
+
 // Converts a QString into a CrystalString, whose definition is mirrored in
-// Crystal and is then turned into a Crystal `String`.
+// Crystal and is then turned into a Crystal `String` in place, see
+// `allocate_crystal_string`.
 static CrystalString qstring_to_crystal(const QString &str) {
-  // FIXME: This is horrible.
   if (str.isEmpty()) return CrystalString{ nullptr, 0 }; // The empty String, without allocating
+
+  const int length = str.size();
+  const QChar *chars = str.constData();
+  ushort all_bits = 0;
+  for (int i = 0; i < length; ++i) all_bits |= chars[i].unicode();
+
+  if (all_bits < 0x80) { // ASCII, the usual case: a byte each
+    char *buffer = allocate_crystal_string(length);
+    for (int i = 0; i < length; ++i) buffer[i] = static_cast<char>(chars[i].unicode());
+    return CrystalString{ buffer, length };
+  }
 
   QByteArray utf8 = str.toUtf8();
   int size = utf8.size();
-
-  char *buffer = static_cast<char *>(GC_MALLOC_ATOMIC(size));
+  char *buffer = allocate_crystal_string(size);
   memcpy(buffer, utf8.constData(), size);
 
   return CrystalString{ buffer, size };
