@@ -21,15 +21,15 @@ types: # Type rewrite rules
     builtin: true
     pass_by: Value
     wrapper_pass_by: Value
-  QChar: # Map as Crystal Char
+  QChar: # Map as Crystal Char; the converter handles what one can't hold of the other
     cpp_type: int32_t
     binding_type: Int32
     builtin: true
     crystal_type: Char
     to_cpp: "QChar(%)"
     from_cpp: "static_cast<int32_t>(%.unicode())"
-    to_crystal: "(%.chr)"
-    from_crystal: "(%.ord)"
+    to_crystal: "::Qt::Converter::QChar.unwrap(%)"
+    from_crystal: "::Qt::Converter::QChar.wrap(%)"
     kind: Struct
     pass_by: Value
   QVariant:

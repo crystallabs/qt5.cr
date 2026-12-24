@@ -293,3 +293,25 @@ describe Qt::TextDocument do
     Qt::TextDocumentWriter.supported_document_formats.map { |f| String.new(f) }.should contain("HTML")
   end
 end
+
+describe "QChar" do
+  it "is a Char" do
+    document = Qt::TextDocument.new("aé")
+    document.character_at(0).should eq('a')
+    document.character_at(1).should eq('é')
+  end
+
+  it "is the replacement character for half of a surrogate pair" do
+    document = Qt::TextDocument.new("a😀")
+    document.character_at(1).should eq(Char::REPLACEMENT)
+    document.character_at(2).should eq(Char::REPLACEMENT)
+  end
+
+  it "can't hold a character outside of the BMP" do
+    stream = Qt::TextStream.new(Bytes.empty)
+    stream.pad_char = '…'
+    stream.pad_char.should eq('…')
+    expect_raises(ArgumentError, "two UTF-16 code units") { stream.pad_char = '😀' }
+    stream.pad_char.should eq('…')
+  end
+end

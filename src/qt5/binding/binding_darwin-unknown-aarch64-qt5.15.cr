@@ -37383,7 +37383,7 @@ module Qt
     end
     
     def join(sep : Char) : String
-      Qt::Converter::QString.unwrap(Binding.bg_QListSpecialMethods_QString__join_QChar(self, (sep.ord)))
+      Qt::Converter::QString.unwrap(Binding.bg_QListSpecialMethods_QString__join_QChar(self, ::Qt::Converter::QChar.wrap(sep)))
     end
     
     def filter(str : String, cs : CaseSensitivity = CaseSensitivity::CaseSensitive) : Enumerable(String)
@@ -40206,7 +40206,7 @@ module Qt
                 {% elsif t.class? && t.annotation(::Qt::BindgenWrapper) %}
                   bg_args[{{ i }}] = ::Qt::Binding::BindgenQtArg.new(kind: 0, pointer: {{ a.var }}.to_unsafe.as(Void*))
                 {% elsif (t.name.stringify == "Qt::Char" || t.name.stringify == "Char") %}
-                  bg_args[{{ i }}] = ::Qt::Binding::BindgenQtArg.new(kind: 0, pointer: ::Qt::Binding.bg_qt_meta_pack_QChar(({{ a.var }}.ord)))
+                  bg_args[{{ i }}] = ::Qt::Binding::BindgenQtArg.new(kind: 0, pointer: ::Qt::Binding.bg_qt_meta_pack_QChar(::Qt::Converter::QChar.wrap({{ a.var }})))
                 {% elsif (t.name.stringify == "Qt::Variant" || t.name.stringify == "Variant") %}
                   bg_args[{{ i }}] = ::Qt::Binding::BindgenQtArg.new(kind: 0, pointer: ::Qt::Binding.bg_qt_meta_pack_QVariant(({{ a.var }}.to_unsafe)))
                 {% elsif t.name.stringify == "Time::Span" %}
@@ -48947,31 +48947,31 @@ module Qt
     end
     
     def decimal_point() : Char
-      (Binding.bg_QLocale_decimalPoint_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QLocale_decimalPoint_(self))
     end
     
     def group_separator() : Char
-      (Binding.bg_QLocale_groupSeparator_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QLocale_groupSeparator_(self))
     end
     
     def percent() : Char
-      (Binding.bg_QLocale_percent_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QLocale_percent_(self))
     end
     
     def zero_digit() : Char
-      (Binding.bg_QLocale_zeroDigit_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QLocale_zeroDigit_(self))
     end
     
     def negative_sign() : Char
-      (Binding.bg_QLocale_negativeSign_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QLocale_negativeSign_(self))
     end
     
     def positive_sign() : Char
-      (Binding.bg_QLocale_positiveSign_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QLocale_positiveSign_(self))
     end
     
     def exponential() : Char
-      (Binding.bg_QLocale_exponential_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QLocale_exponential_(self))
     end
     
     def month_name(unnamed_arg_0 : Int32, format : Locale::FormatType = Locale::FormatType::LongFormat) : String
@@ -51081,11 +51081,11 @@ module Qt
     end
     
     def pad_char=(ch : Char) : Void
-      Binding.bg_QTextStream_setPadChar_QChar(self, (ch.ord))
+      Binding.bg_QTextStream_setPadChar_QChar(self, ::Qt::Converter::QChar.wrap(ch))
     end
     
     def pad_char() : Char
-      (Binding.bg_QTextStream_padChar_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QTextStream_padChar_(self))
     end
     
     def field_width=(width : Int32) : Void
@@ -51177,7 +51177,7 @@ module Qt
     end
     
     def <<(ch : Char) : TextStream
-      TextStream.bg_discover(Binding.bg_QTextStream__OPERATOR_lshift_QChar(self, (ch.ord)))
+      TextStream.bg_discover(Binding.bg_QTextStream__OPERATOR_lshift_QChar(self, ::Qt::Converter::QChar.wrap(ch)))
     end
     
     def <<(ch : UInt8) : TextStream
@@ -57122,7 +57122,7 @@ module Qt
     end
     
     def <<(unnamed_arg_0 : Char) : DataStream
-      DataStream.bg_discover(Binding.bg_QDataStream__OPERATOR_lshift_QChar(self, (unnamed_arg_0.ord)))
+      DataStream.bg_discover(Binding.bg_QDataStream__OPERATOR_lshift_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0)))
     end
     
     def <<(unnamed_arg_0 : Bytes) : DataStream
@@ -60391,11 +60391,11 @@ module Qt
     end
     
     def self.list_separator() : Char
-      (Binding.bg_QDir_listSeparator_STATIC_().chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QDir_listSeparator_STATIC_())
     end
     
     def self.separator() : Char
-      (Binding.bg_QDir_separator_STATIC_().chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QDir_separator_STATIC_())
     end
     
     def self.set_current(path : String) : Bool
@@ -77774,7 +77774,7 @@ module Qt
     end
     
     def can_encode(unnamed_arg_0 : Char) : Bool
-      Binding.bg_QTextCodec_canEncode_QChar(self, (unnamed_arg_0.ord))
+      Binding.bg_QTextCodec_canEncode_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0))
     end
     
     def can_encode(unnamed_arg_0 : String) : Bool
@@ -80920,15 +80920,15 @@ module Qt
     end
     
     def set_query_delimiters(value_delimiter : Char, pair_delimiter : Char) : Void
-      Binding.bg_QUrlQuery_setQueryDelimiters_QChar_QChar(self, (value_delimiter.ord), (pair_delimiter.ord))
+      Binding.bg_QUrlQuery_setQueryDelimiters_QChar_QChar(self, ::Qt::Converter::QChar.wrap(value_delimiter), ::Qt::Converter::QChar.wrap(pair_delimiter))
     end
     
     def query_value_delimiter() : Char
-      (Binding.bg_QUrlQuery_queryValueDelimiter_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QUrlQuery_queryValueDelimiter_(self))
     end
     
     def query_pair_delimiter() : Char
-      (Binding.bg_QUrlQuery_queryPairDelimiter_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QUrlQuery_queryPairDelimiter_(self))
     end
     
     def query_items=(query : Enumerable(Tuple(String, String))) : Void
@@ -80976,11 +80976,11 @@ module Qt
     end
     
     def self.default_query_value_delimiter() : Char
-      (Binding.bg_QUrlQuery_defaultQueryValueDelimiter_STATIC_().chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QUrlQuery_defaultQueryValueDelimiter_STATIC_())
     end
     
     def self.default_query_pair_delimiter() : Char
-      (Binding.bg_QUrlQuery_defaultQueryPairDelimiter_STATIC_().chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QUrlQuery_defaultQueryPairDelimiter_STATIC_())
     end
     
     def q_hash(seed : UInt32 = 0u32) : UInt32
@@ -90098,7 +90098,7 @@ module Qt
     end
     
     def initialize(pos : Float64, tab_type : TextOption::TabType, delim : Char)
-      result = Binding.bg_QTextOption__Tab__CONSTRUCT_qreal_QTextOption__TabType_QChar(pos, tab_type, (delim.ord))
+      result = Binding.bg_QTextOption__Tab__CONSTRUCT_qreal_QTextOption__TabType_QChar(pos, tab_type, ::Qt::Converter::QChar.wrap(delim))
     @unwrap = result
     BindgenHelper.set_crystal_object(result, self)
     end
@@ -90134,11 +90134,11 @@ module Qt
     end
     
     def delimiter() : Char
-      (Binding.bg_QTextOption__Tab_delimiter_GETTER_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QTextOption__Tab_delimiter_GETTER_(self))
     end
     
     def delimiter=(delimiter : Char) : Void
-      Binding.bg_QTextOption__Tab_delimiter_SETTER_QChar(self, (delimiter.ord))
+      Binding.bg_QTextOption__Tab_delimiter_SETTER_QChar(self, ::Qt::Converter::QChar.wrap(delimiter))
     end
     
     # Wraps the object at *unwrap*: in the Crystal object which constructed
@@ -92074,7 +92074,7 @@ module Qt
     end
     
     def supports_character(character : Char) : Bool
-      Binding.bg_QRawFont_supportsCharacter_QChar(self, (character.ord))
+      Binding.bg_QRawFont_supportsCharacter_QChar(self, ::Qt::Converter::QChar.wrap(character))
     end
     
     def supported_writing_systems() : Enumerable(FontDatabase::WritingSystem)
@@ -93440,7 +93440,7 @@ module Qt
     end
     
     def character_at(pos : Int32) : Char
-      (Binding.bg_QTextDocument_characterAt_int(self, pos).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QTextDocument_characterAt_int(self, pos))
     end
     
     def find(sub_string : String, from : Int32 = 0) : TextCursor
@@ -98461,7 +98461,7 @@ module Qt
     end
     
     def in_font(unnamed_arg_0 : Char) : Bool
-      Binding.bg_QFontMetrics_inFont_QChar(self, (unnamed_arg_0.ord))
+      Binding.bg_QFontMetrics_inFont_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0))
     end
     
     def in_font_ucs4(ucs4 : UInt32) : Bool
@@ -98469,11 +98469,11 @@ module Qt
     end
     
     def left_bearing(unnamed_arg_0 : Char) : Int32
-      Binding.bg_QFontMetrics_leftBearing_QChar(self, (unnamed_arg_0.ord))
+      Binding.bg_QFontMetrics_leftBearing_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0))
     end
     
     def right_bearing(unnamed_arg_0 : Char) : Int32
-      Binding.bg_QFontMetrics_rightBearing_QChar(self, (unnamed_arg_0.ord))
+      Binding.bg_QFontMetrics_rightBearing_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0))
     end
     
     def horizontal_advance(unnamed_arg_0 : String, len : Int32 = -1) : Int32
@@ -98481,11 +98481,11 @@ module Qt
     end
     
     def horizontal_advance(unnamed_arg_0 : Char) : Int32
-      Binding.bg_QFontMetrics_horizontalAdvance_QChar(self, (unnamed_arg_0.ord))
+      Binding.bg_QFontMetrics_horizontalAdvance_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0))
     end
     
     def bounding_rect(unnamed_arg_0 : Char) : Rect
-      Rect.new(unwrap: Binding.bg_QFontMetrics_boundingRect_QChar(self, (unnamed_arg_0.ord)))
+      Rect.new(unwrap: Binding.bg_QFontMetrics_boundingRect_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0)))
     end
     
     def bounding_rect(text : String) : Rect
@@ -98642,7 +98642,7 @@ module Qt
     end
     
     def in_font(unnamed_arg_0 : Char) : Bool
-      Binding.bg_QFontMetricsF_inFont_QChar(self, (unnamed_arg_0.ord))
+      Binding.bg_QFontMetricsF_inFont_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0))
     end
     
     def in_font_ucs4(ucs4 : UInt32) : Bool
@@ -98650,11 +98650,11 @@ module Qt
     end
     
     def left_bearing(unnamed_arg_0 : Char) : Float64
-      Binding.bg_QFontMetricsF_leftBearing_QChar(self, (unnamed_arg_0.ord))
+      Binding.bg_QFontMetricsF_leftBearing_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0))
     end
     
     def right_bearing(unnamed_arg_0 : Char) : Float64
-      Binding.bg_QFontMetricsF_rightBearing_QChar(self, (unnamed_arg_0.ord))
+      Binding.bg_QFontMetricsF_rightBearing_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0))
     end
     
     def horizontal_advance(string : String, length : Int32 = -1) : Float64
@@ -98662,7 +98662,7 @@ module Qt
     end
     
     def horizontal_advance(unnamed_arg_0 : Char) : Float64
-      Binding.bg_QFontMetricsF_horizontalAdvance_QChar(self, (unnamed_arg_0.ord))
+      Binding.bg_QFontMetricsF_horizontalAdvance_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0))
     end
     
     def bounding_rect(string : String) : RectF
@@ -98670,7 +98670,7 @@ module Qt
     end
     
     def bounding_rect(unnamed_arg_0 : Char) : RectF
-      RectF.new(unwrap: Binding.bg_QFontMetricsF_boundingRect_QChar(self, (unnamed_arg_0.ord)))
+      RectF.new(unwrap: Binding.bg_QFontMetricsF_boundingRect_QChar(self, ::Qt::Converter::QChar.wrap(unnamed_arg_0)))
     end
     
     def bounding_rect(r : RectF, flags : Int32, string : String, tabstops : Int32 = 0, tabarray : Int32*? = nil) : RectF
@@ -109724,7 +109724,7 @@ module Qt
     end
     
     def password_mask_character() : Char
-      (Binding.bg_QStyleHints_passwordMaskCharacter_(self).chr)
+      ::Qt::Converter::QChar.unwrap(Binding.bg_QStyleHints_passwordMaskCharacter_(self))
     end
     
     def font_smoothing_gamma() : Float64
@@ -265441,7 +265441,7 @@ module Qt
         raise "Qt can't copy a #{ {{ ann.args[0] }} }: the type isn't registered with QMetaType" if pointer.null?
         ::Qt::BindgenMeta.discover({{ T }}, pointer)
       {% elsif (T.name.stringify == "Qt::Char" || T.name.stringify == "Char") %}
-        (::Qt::Binding.bg_qt_meta_from_QChar(slot).chr)
+        ::Qt::Converter::QChar.unwrap(::Qt::Binding.bg_qt_meta_from_QChar(slot))
       {% elsif (T.name.stringify == "Qt::Variant" || T.name.stringify == "Variant") %}
         Qt::Variant.new(::Qt::Binding.bg_qt_meta_from_QVariant(slot))
       {% elsif T.name.stringify == "Time::Span" %}
@@ -265870,7 +265870,7 @@ module Qt
           raise "Qt can't copy a #{ {{ ann.args[0] }} }: the type isn't registered with QMetaType"
         end
       {% elsif (T.name.stringify == "Qt::Char" || T.name.stringify == "Char") %}
-        ::Qt::Binding.bg_qt_meta_to_QChar(slot, (value.ord))
+        ::Qt::Binding.bg_qt_meta_to_QChar(slot, ::Qt::Converter::QChar.wrap(value))
       {% elsif (T.name.stringify == "Qt::Variant" || T.name.stringify == "Variant") %}
         ::Qt::Binding.bg_qt_meta_to_QVariant(slot, (value.to_unsafe))
       {% elsif T.name.stringify == "Time::Span" %}
@@ -266289,7 +266289,7 @@ module Qt
   end
   
   def self.q_set_pad_char(ch : Char) : TextStreamManipulator
-    TextStreamManipulator.new(unwrap: Binding.bg____qSetPadChar_STATIC_QChar((ch.ord)))
+    TextStreamManipulator.new(unwrap: Binding.bg____qSetPadChar_STATIC_QChar(::Qt::Converter::QChar.wrap(ch)))
   end
   
   def self.q_set_real_number_precision(precision : Int32) : TextStreamManipulator

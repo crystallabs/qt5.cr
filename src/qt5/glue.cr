@@ -25,6 +25,22 @@ module Qt
       end
     end
 
+    # `QChar` is a UTF-16 code unit, exchanged as an `Int32`.
+    module QChar
+      # Half of a surrogate pair, like `TextDocument#character_at` returns for an
+      # emoji, isn't a character: it's the replacement character.
+      def self.unwrap(code_unit : Int32) : ::Char
+        0xD800 <= code_unit <= 0xDFFF ? ::Char::REPLACEMENT : code_unit.unsafe_chr
+      end
+
+      # Raises an `ArgumentError` for a character outside of the BMP, which takes
+      # two code units.
+      def self.wrap(char : ::Char) : Int32
+        raise ArgumentError.new("QChar can't hold #{char.inspect}, which takes two UTF-16 code units") if char.ord > 0xFFFF
+        char.ord
+      end
+    end
+
     module TimeSpan
       NANO_PER_MILLI = 1_000_000
 

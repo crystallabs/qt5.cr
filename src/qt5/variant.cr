@@ -383,7 +383,7 @@ module Qt
       in .u_int64?     then pack(inlined(data, ::UInt64))
       in .float32?     then pack(inlined(data, ::Float32))
       in .float64?     then pack(inlined(data, ::Float64))
-      in .char?        then pack(inlined(data, ::UInt32).chr)
+      in .char?        then pack(Converter::QChar.unwrap(inlined(data, ::Int32)))
       in .string?      then pack(Converter::QString.unwrap(inlined(data, Binding::CrystalString)))
       in .bytes?       then pack(Converter::QByteArray.unwrap(inlined(data, Binding::CrystalString)))
       in .string_list? then pack(StringList.new(unwrap: data.data.pointer.as(Binding::ContainerQListQString*)).to_a)
